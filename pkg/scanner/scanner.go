@@ -238,6 +238,8 @@ func New(cfg config.SecurityConfig, metadataStore metadata.MetadataStore) (*Mana
 				log.Warn().Err(err).Msg("Failed to update Trivy database on startup")
 			}
 		}
+		// Scans never update the database, so without this loop it ages past its NextUpdate.
+		go trivyScanner.RefreshDatabase(manager.stopCh, cfg.Scanners.Trivy.DBUpdateInterval, !cfg.UpdateDBOnStartup)
 	}
 
 	// Initialize OSV scanner

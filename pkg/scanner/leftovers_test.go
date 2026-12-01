@@ -19,6 +19,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// trivyCache returns a trivy cache dir that already holds a database.
+func trivyCache(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "db"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "db", "trivy.db"), nil, 0o600))
+	return dir
+}
+
 type scanFunc func(ctx context.Context, registry, packageName, version, filePath string) (*metadata.ScanResult, error)
 
 // A scanner binary killed by its timeout never removes its own temp files: a killed trivy
@@ -31,7 +40,7 @@ func TestScanLeavesNothingInTheTempDir(t *testing.T) {
 		registry, pkg, ver string
 	}{
 		{name: "trivy timeout", bin: "trivy", body: leave + "\nexec sleep 5", registry: "pypi", pkg: "p", ver: "1",
-			scan: trivy.New(config.TrivyConfig{Timeout: time.Second}).Scan},
+			scan: trivy.New(config.TrivyConfig{Timeout: time.Second, CacheDB: trivyCache(t)}).Scan},
 		{name: "grype failure", bin: "grype", body: leave + "\nexit 1", registry: "npm", pkg: "p", ver: "1.0.0",
 			scan: grype.New(config.GrypeConfig{}).Scan},
 		{name: "npm audit failure", bin: "npm", body: leave + "\nexit 1", registry: "npm", pkg: "p", ver: "1.0.0",

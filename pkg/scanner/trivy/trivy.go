@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lukaszraczylo/gohoarder/pkg/config"
 	"github.com/lukaszraczylo/gohoarder/pkg/metadata"
+	"github.com/lukaszraczylo/gohoarder/pkg/scanner/dbrefresh"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/scanerr"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/scanver"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/workdir"
@@ -23,10 +26,16 @@ import (
 // ScannerName is the name of this scanner
 const ScannerName = "trivy"
 
+// A full download takes about 11s; this bounds a hung one, during which scans wait.
+const dbUpdateTimeout = 10 * time.Minute
+
 // Scanner implements the Scanner interface using Trivy
 type Scanner struct {
 	version scanver.Cache
 	config  config.TrivyConfig
+	// Scans hold the read lock, updates the write lock: trivy processes that read the database
+	// while another replaced it crashed with SIGBUS.
+	dbMu sync.RWMutex
 }
 
 // TrivyResult represents Trivy JSON output structure
@@ -86,8 +95,52 @@ func (s *Scanner) Name() string {
 	return ScannerName
 }
 
-// UpdateDatabase updates Trivy's vulnerability database
+// UpdateDatabase updates Trivy's vulnerability database. It waits for running scans, and
+// scans wait for it.
 func (s *Scanner) UpdateDatabase(ctx context.Context) error {
+	s.dbMu.Lock()
+	defer s.dbMu.Unlock()
+	return s.download(ctx)
+}
+
+// RefreshDatabase updates the database every interval until stop closes. immediate runs
+// the first update at once; otherwise it waits one interval. interval 0 means 6h.
+func (s *Scanner) RefreshDatabase(stop <-chan struct{}, interval time.Duration, immediate bool) {
+	dbrefresh.Run(stop, interval, immediate, ScannerName, s.UpdateDatabase)
+}
+
+// ensureDatabase downloads the database when the cache has none: a scan never updates it.
+func (s *Scanner) ensureDatabase(ctx context.Context) error {
+	if s.hasDatabase() {
+		return nil
+	}
+	s.dbMu.Lock()
+	defer s.dbMu.Unlock()
+	if s.hasDatabase() {
+		return nil
+	}
+	return s.download(ctx)
+}
+
+// hasDatabase reports whether trivy's cache dir holds a vulnerability database.
+func (s *Scanner) hasDatabase() bool {
+	dir := s.config.CacheDB
+	if dir == "" {
+		dir = os.Getenv("TRIVY_CACHE_DIR")
+	}
+	if dir == "" {
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return false
+		}
+		dir = filepath.Join(cache, "trivy")
+	}
+	_, err := os.Stat(filepath.Join(dir, "db", "trivy.db")) // #nosec G703 -- cache dir from config or env
+	return err == nil
+}
+
+// download runs the database update. The caller holds the write lock.
+func (s *Scanner) download(ctx context.Context) error {
 	log.Info().Msg("Updating Trivy vulnerability database")
 
 	wd, err := workdir.New(ScannerName)
@@ -95,6 +148,8 @@ func (s *Scanner) UpdateDatabase(ctx context.Context) error {
 		return err
 	}
 	defer wd.Remove()
+	ctx, cancel := context.WithTimeout(ctx, dbUpdateTimeout)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "trivy", "image", "--download-db-only")
 	cmd.Env = s.env(wd)
 
@@ -109,6 +164,12 @@ func (s *Scanner) UpdateDatabase(ctx context.Context) error {
 
 // Scan scans a package for vulnerabilities using Trivy
 func (s *Scanner) Scan(ctx context.Context, registry, packageName, version string, filePath string) (*metadata.ScanResult, error) {
+	if err := s.ensureDatabase(ctx); err != nil {
+		return nil, fmt.Errorf("%w: %w", scanerr.ErrInfrastructure, err)
+	}
+	s.dbMu.RLock()
+	defer s.dbMu.RUnlock()
+
 	// Set timeout
 	if s.config.Timeout > 0 {
 		var cancel context.CancelFunc
@@ -135,6 +196,7 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 		scanType,
 		"--format", "json",
 		"--quiet",
+		"--skip-db-update", // RefreshDatabase owns updates
 		target,
 	}
 

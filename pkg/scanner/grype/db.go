@@ -1,7 +1,6 @@
 package grype
 
 import (
-	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -9,11 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lukaszraczylo/gohoarder/pkg/scanner/dbrefresh"
 	"github.com/rs/zerolog/log"
 )
 
 const (
-	defaultDBUpdateInterval = 6 * time.Hour
 	// grype's own limits are 30s for the update check and 5m for the download.
 	dbUpdateTimeout = 10 * time.Minute
 	// Far past dbUpdateTimeout, so only a download whose grype process died is removed.
@@ -27,35 +26,7 @@ const (
 // RefreshDatabase updates the database every interval until stop closes. immediate runs
 // the first update at once; otherwise it waits one interval. interval 0 means 6h.
 func (s *Scanner) RefreshDatabase(stop <-chan struct{}, interval time.Duration, immediate bool) {
-	if interval <= 0 {
-		interval = defaultDBUpdateInterval
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() {
-		<-stop
-		cancel()
-	}()
-
-	if immediate {
-		s.refreshOnce(ctx)
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			s.refreshOnce(ctx)
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-func (s *Scanner) refreshOnce(ctx context.Context) {
-	if err := s.UpdateDatabase(ctx); err != nil {
-		log.Error().Err(err).Str("scanner", ScannerName).Msg("Scheduled Grype database update failed")
-	}
+	dbrefresh.Run(stop, interval, immediate, ScannerName, s.UpdateDatabase)
 }
 
 // dbCacheDir mirrors grype's db.cache-dir default and its GRYPE_DB_CACHE_DIR override.

@@ -23,7 +23,7 @@ import (
 func TestScanTimeoutIsAnInfrastructureErrorResult(t *testing.T) {
 	scannertest.Script(t, "trivy", "exec sleep 5")
 
-	res, err := New(config.TrivyConfig{Timeout: 100 * time.Millisecond}).Scan(context.Background(), "pypi", "p", "1", "/x")
+	res, err := New(withDB(t, config.TrivyConfig{Timeout: 100 * time.Millisecond})).Scan(context.Background(), "pypi", "p", "1", "/x")
 
 	require.NoError(t, err)
 	assert.Equal(t, metadata.ScanStatusError, res.Status)
@@ -76,7 +76,7 @@ echo '{"Results":[]}'`, rec))
 		entry{name: "package/lib/index.js", body: "x"},
 	)
 
-	res, err := New(config.TrivyConfig{}).Scan(context.Background(), "npm", "@scope/pkg", "1.0.0", archive)
+	res, err := New(withDB(t, config.TrivyConfig{})).Scan(context.Background(), "npm", "@scope/pkg", "1.0.0", archive)
 
 	require.NoError(t, err)
 	assert.Equal(t, metadata.ScanStatusClean, res.Status)
@@ -85,7 +85,7 @@ echo '{"Results":[]}'`, rec))
 	root, err := os.ReadFile(filepath.Join(rec, "root")) // #nosec G304 -- test temp dir
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(string(args)), "\n")
-	assert.Equal(t, []string{"rootfs", "--format", "json", "--quiet", strings.TrimSpace(string(root))}, lines)
+	assert.Equal(t, []string{"rootfs", "--format", "json", "--quiet", "--skip-db-update", strings.TrimSpace(string(root))}, lines)
 	pkg, err := os.ReadFile(filepath.Join(rec, "package.json")) // #nosec G304 -- test temp dir
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"name":"@scope/pkg"}`, string(pkg))
@@ -95,9 +95,9 @@ echo '{"Results":[]}'`, rec))
 
 func TestNonNPMScansTheFileWithFS(t *testing.T) {
 	argsFile := scannertest.Fake(t, "trivy", "", "", 0)
-	_, err := New(config.TrivyConfig{}).Scan(context.Background(), "pypi", "p", "1", "/x/p.whl")
+	_, err := New(withDB(t, config.TrivyConfig{})).Scan(context.Background(), "pypi", "p", "1", "/x/p.whl")
 	require.Error(t, err) // empty output is not JSON
-	assert.Equal(t, []string{"fs", "--format", "json", "--quiet", "/x/p.whl"}, scannertest.Args(t, argsFile))
+	assert.Equal(t, []string{"fs", "--format", "json", "--quiet", "--skip-db-update", "/x/p.whl"}, scannertest.Args(t, argsFile))
 }
 
 func TestExtractRejectsUnsafeArchives(t *testing.T) {

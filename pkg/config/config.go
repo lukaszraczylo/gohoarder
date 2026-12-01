@@ -214,9 +214,10 @@ type ScannersConfig struct {
 
 // TrivyConfig contains Trivy scanner configuration
 type TrivyConfig struct {
-	CacheDB string        `mapstructure:"cache_db" json:"cache_db"`
-	Timeout time.Duration `mapstructure:"timeout" json:"timeout"`
-	Enabled bool          `mapstructure:"enabled" json:"enabled"`
+	CacheDB          string        `mapstructure:"cache_db" json:"cache_db"`
+	Timeout          time.Duration `mapstructure:"timeout" json:"timeout"`
+	DBUpdateInterval time.Duration `mapstructure:"db_update_interval" json:"db_update_interval"` // 0 = 6h
+	Enabled          bool          `mapstructure:"enabled" json:"enabled"`
 }
 
 // OSVConfig contains OSV scanner configuration
@@ -410,9 +411,10 @@ func Default() *Config {
 			},
 			Scanners: ScannersConfig{
 				Trivy: TrivyConfig{
-					Enabled: false,
-					Timeout: 5 * time.Minute,
-					CacheDB: "/var/lib/trivy",
+					Enabled:          false,
+					Timeout:          5 * time.Minute,
+					CacheDB:          "/var/lib/trivy",
+					DBUpdateInterval: 6 * time.Hour,
 				},
 				OSV: OSVConfig{
 					Enabled: false,

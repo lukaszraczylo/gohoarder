@@ -18,6 +18,7 @@ import (
 	"github.com/lukaszraczylo/gohoarder/pkg/metadata"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/scanerr"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/scanver"
+	"github.com/lukaszraczylo/gohoarder/pkg/scanner/workdir"
 	"github.com/lukaszraczylo/gohoarder/pkg/uuid"
 	"github.com/rs/zerolog/log"
 )
@@ -74,11 +75,15 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 			fmt.Sprintf("not a project name and version: %q %q", packageName, version), ""), nil
 	}
 
-	tmpDir, err := os.MkdirTemp("", "pip-audit-*")
+	wd, err := workdir.New(ScannerName)
+	if err != nil {
+		return nil, err
+	}
+	defer wd.Remove()
+	tmpDir, err := os.MkdirTemp(wd.Path(), "pip-audit-*")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create temp dir: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	// pip-audit has no wheel or sdist input: its positional argument is a project directory. The
 	// release is audited by its pinned name and version. --no-deps and --disable-pip keep it to
@@ -89,6 +94,7 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 	}
 
 	cmd := exec.CommandContext(ctx, "pip-audit", "-r", reqFile, "--no-deps", "--disable-pip", "-f", "json") // #nosec G204 -- name and version are validated, file is in a controlled temp dir
+	cmd.Env = wd.Env(os.Environ())
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, _ := cmd.Output() // pip-audit exits non-zero when it finds vulnerabilities

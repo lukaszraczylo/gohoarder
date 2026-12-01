@@ -114,7 +114,7 @@ func TestExtractRejectsUnsafeArchives(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			root, err := unpackNPM(tgz(t, tt.entries...), "pkg")
+			root, err := unpackNPM(t.TempDir(), tgz(t, tt.entries...), "pkg")
 			require.Error(t, err)
 			assert.Empty(t, root)
 		})
@@ -122,12 +122,11 @@ func TestExtractRejectsUnsafeArchives(t *testing.T) {
 }
 
 func TestExtractSkipsInTreeLinksWithoutCreatingThem(t *testing.T) {
-	root, err := unpackNPM(tgz(t,
+	root, err := unpackNPM(t.TempDir(), tgz(t,
 		entry{name: "package/real.js", body: "x"},
 		entry{name: "package/l", typeflag: tar.TypeSymlink, link: "real.js"},
 	), "pkg")
 	require.NoError(t, err)
-	defer func() { _ = os.RemoveAll(root) }()
 	_, err = os.Lstat(filepath.Join(root, "node_modules", "pkg", "l"))
 	assert.True(t, os.IsNotExist(err))
 	assert.FileExists(t, filepath.Join(root, "node_modules", "pkg", "real.js"))
@@ -136,7 +135,7 @@ func TestExtractSkipsInTreeLinksWithoutCreatingThem(t *testing.T) {
 func TestUnpackRejectsUnsafePackageNames(t *testing.T) {
 	archive := tgz(t, entry{name: "package/package.json", body: "{}"})
 	for _, name := range []string{"", "..", "../x", "/abs", "a/../../b", `a\b`} {
-		_, err := unpackNPM(archive, name)
+		_, err := unpackNPM(t.TempDir(), archive, name)
 		assert.Error(t, err, name)
 	}
 }

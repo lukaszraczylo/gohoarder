@@ -18,6 +18,7 @@ import (
 	"github.com/lukaszraczylo/gohoarder/pkg/metadata"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/scanerr"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/scanver"
+	"github.com/lukaszraczylo/gohoarder/pkg/scanner/workdir"
 	"github.com/lukaszraczylo/gohoarder/pkg/uuid"
 	"github.com/rs/zerolog/log"
 )
@@ -69,11 +70,15 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 		Str("version", version).
 		Msg("Starting npm audit scan")
 
-	tmpDir, err := os.MkdirTemp("", "npm-audit-*")
+	wd, err := workdir.New(ScannerName)
+	if err != nil {
+		return nil, err
+	}
+	defer wd.Remove()
+	tmpDir, err := os.MkdirTemp(wd.Path(), "npm-audit-*")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create temp dir: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	if err = writeWrapper(tmpDir, packageName, filePath); err != nil {
 		return s.scanErrorResult(ctx, registry, packageName, version, fmt.Sprintf("prepare audit project: %v", err), ""), nil
@@ -95,6 +100,7 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 		"--no-fund",
 	)
 	installCmd.Dir = tmpDir
+	installCmd.Env = wd.Env(os.Environ())
 	if installOut, installErr := installCmd.CombinedOutput(); installErr != nil {
 		log.Warn().
 			Err(installErr).
@@ -107,6 +113,7 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 
 	cmd := exec.CommandContext(ctx, "npm", "audit", "--omit=dev", "--json") // #nosec G204 -- fixed args
 	cmd.Dir = tmpDir
+	cmd.Env = installCmd.Env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, _ := cmd.Output() // npm audit exits non-zero when it finds vulnerabilities

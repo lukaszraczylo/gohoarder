@@ -18,12 +18,12 @@ const maxExtractBytes int64 = 512 << 20
 var errTooLarge = errors.New("archive exceeds the extraction size limit")
 
 // unpackNPM extracts an npm tarball into root/node_modules/<name>, the layout trivy's node-pkg
-// analyzer reads. It returns root, which the caller must remove.
-func unpackNPM(archive, name string) (root string, err error) {
+// analyzer reads. root is a new dir in parent.
+func unpackNPM(parent, archive, name string) (root string, err error) {
 	if !validPackageName(name) {
 		return "", fmt.Errorf("unsafe package name %q", name)
 	}
-	root, err = os.MkdirTemp("", "trivy-npm-*")
+	root, err = os.MkdirTemp(parent, "trivy-npm-*")
 	if err != nil {
 		return "", err
 	}

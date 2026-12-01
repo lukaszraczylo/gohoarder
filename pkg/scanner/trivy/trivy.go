@@ -15,6 +15,7 @@ import (
 	"github.com/lukaszraczylo/gohoarder/pkg/metadata"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/scanerr"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/scanver"
+	"github.com/lukaszraczylo/gohoarder/pkg/scanner/workdir"
 	"github.com/lukaszraczylo/gohoarder/pkg/uuid"
 	"github.com/rs/zerolog/log"
 )
@@ -89,10 +90,13 @@ func (s *Scanner) Name() string {
 func (s *Scanner) UpdateDatabase(ctx context.Context) error {
 	log.Info().Msg("Updating Trivy vulnerability database")
 
-	cmd := exec.CommandContext(ctx, "trivy", "image", "--download-db-only")
-	if s.config.CacheDB != "" {
-		cmd.Env = append(os.Environ(), fmt.Sprintf("TRIVY_CACHE_DIR=%s", s.config.CacheDB))
+	wd, err := workdir.New(ScannerName)
+	if err != nil {
+		return err
 	}
+	defer wd.Remove()
+	cmd := exec.CommandContext(ctx, "trivy", "image", "--download-db-only")
+	cmd.Env = s.env(wd)
 
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -112,16 +116,19 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 		defer cancel()
 	}
 
+	wd, err := workdir.New(ScannerName)
+	if err != nil {
+		return nil, err
+	}
+	defer wd.Remove()
+
 	scanType := s.determineScanType(registry, filePath)
 	target := filePath
 	if registry == "npm" {
 		// trivy does not unpack archives; the node-pkg analyzer needs an installed tree.
-		root, err := unpackNPM(filePath, packageName)
-		if err != nil {
+		if target, err = unpackNPM(wd.Path(), filePath, packageName); err != nil {
 			return nil, fmt.Errorf("prepare npm package for trivy: %w", err)
 		}
-		defer func() { _ = os.RemoveAll(root) }()
-		target = root
 	}
 
 	args := []string{
@@ -132,11 +139,7 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 	}
 
 	cmd := exec.CommandContext(ctx, "trivy", args...) // #nosec G204 -- trivy command with controlled arguments
-
-	// Set cache directory if configured
-	if s.config.CacheDB != "" {
-		cmd.Env = append(os.Environ(), fmt.Sprintf("TRIVY_CACHE_DIR=%s", s.config.CacheDB))
-	}
+	cmd.Env = s.env(wd)
 
 	// Execute scan
 	output, err := cmd.Output()
@@ -166,6 +169,15 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 
 	// Convert to metadata.ScanResult
 	return s.convertTrivyResult(&trivyResult, registry, packageName, version), nil
+}
+
+// env runs trivy in wd, with the configured cache dir.
+func (s *Scanner) env(wd *workdir.Dir) []string {
+	env := wd.Env(os.Environ())
+	if s.config.CacheDB != "" {
+		env = append(env, "TRIVY_CACHE_DIR="+s.config.CacheDB)
+	}
+	return env
 }
 
 // determineScanType determines the appropriate Trivy scan type

@@ -17,6 +17,7 @@ import (
 	"github.com/lukaszraczylo/gohoarder/pkg/metadata"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/gomodule"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/scanver"
+	"github.com/lukaszraczylo/gohoarder/pkg/scanner/workdir"
 	"github.com/lukaszraczylo/gohoarder/pkg/uuid"
 	"github.com/rs/zerolog/log"
 )
@@ -56,9 +57,14 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 	if target == "" {
 		target = filePath
 	}
+	wd, err := workdir.New(ScannerName)
+	if err != nil {
+		return nil, err
+	}
+	defer wd.Remove()
 	cmd := exec.CommandContext(ctx, "grype", target, "-o", "json", "-q") // #nosec G204 -- target is a purl or the stored artifact path
 	// Concurrent scans each downloading the database filled the disk; RefreshDatabase owns updates.
-	cmd.Env = append(os.Environ(), "GRYPE_DB_AUTO_UPDATE=false")
+	cmd.Env = append(wd.Env(os.Environ()), "GRYPE_DB_AUTO_UPDATE=false")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()

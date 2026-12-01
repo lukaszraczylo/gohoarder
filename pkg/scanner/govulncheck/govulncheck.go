@@ -22,6 +22,7 @@ import (
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/gomodule"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/scanerr"
 	"github.com/lukaszraczylo/gohoarder/pkg/scanner/scanver"
+	"github.com/lukaszraczylo/gohoarder/pkg/scanner/workdir"
 	"github.com/lukaszraczylo/gohoarder/pkg/uuid"
 	"github.com/rs/zerolog/log"
 )
@@ -79,15 +80,15 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 			fmt.Sprintf("not a module path and version: %q %q", module, version), ""), nil
 	}
 
-	tmpDir, err := os.MkdirTemp("", "govulncheck-*")
+	wd, err := workdir.New(ScannerName)
+	if err != nil {
+		return nil, err
+	}
+	defer wd.Remove()
+	tmpDir, err := os.MkdirTemp(wd.Path(), "govulncheck-*")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create temp dir: %w", err)
 	}
-	defer func() {
-		if rmErr := os.RemoveAll(tmpDir); rmErr != nil {
-			log.Warn().Err(rmErr).Str("scanner", ScannerName).Str("dir", tmpDir).Msg("Cannot remove scan directory")
-		}
-	}()
 
 	// govulncheck never reports advisories against the main module of the tree it scans, so
 	// scanning the module's own source reports a vulnerable module clean. The module is
@@ -96,7 +97,7 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 	// Resolving the module reaches the module proxy.
 	// The dependency tree goes to a module cache inside tmpDir, so the scan keeps nothing on disk;
 	// -modcacherw leaves that cache writable, or RemoveAll cannot delete it.
-	env := append(os.Environ(), "GOFLAGS=-mod=mod -modcacherw", "GOTOOLCHAIN=local", "GOWORK=off",
+	env := append(wd.Env(os.Environ()), "GOFLAGS=-mod=mod -modcacherw", "GOTOOLCHAIN=local", "GOWORK=off",
 		"GOMODCACHE="+filepath.Join(tmpDir, "modcache"))
 	goMod := fmt.Sprintf("module gohoarder.audit\n\nrequire %s %s\n", module, version)
 	if err = os.WriteFile(filepath.Join(tmpDir, "go.mod"), []byte(goMod), 0o600); err != nil {

@@ -364,12 +364,6 @@ func (m *resultStore) GetScanResult(context.Context, string, string, string) (*m
 	return m.scan, nil
 }
 
-func (m *resultStore) saved() []*metadata.ScanResult {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return append([]*metadata.ScanResult(nil), m.savedResults...)
-}
-
 func TestScanPackage_InfrastructureErrorIsMarked(t *testing.T) {
 	store := &stubMetadataStore{}
 	mgr := newTestManager(t, store)

@@ -12,8 +12,8 @@
     "sources": "node scripts/library-sources.mjs --write"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-mono": "5.3.0",
-    "@fontsource/ibm-plex-sans": "5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@fontsource/ibm-plex-sans": "5.3.1",
     "@fortawesome/free-solid-svg-icons": "7.3.1",
     "@perfect-design/ui": "0.4.0",
     "axios": "^1.20.0",

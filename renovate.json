@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "packageRules": [
+    {
+      "description": "fasthttp 1.82.0 answers 404 for a regular file requested with a trailing slash, which fiber v3.7.0's static middleware sends; keep 1.81.0 until fiber adapts",
+      "matchDatasources": ["go"],
+      "matchPackageNames": ["github.com/valyala/fasthttp"],
+      "allowedVersions": "<=1.81.0"
+    }
+  ]
+}

@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net"
@@ -145,6 +147,8 @@ func buildWheel(t *testing.T) []byte {
 func newPyPIUpstream(t *testing.T) (*httptest.Server, []byte) {
 	t.Helper()
 	wheel := buildWheel(t)
+	digest := sha256.Sum256(wheel)
+	wheelHash := hex.EncodeToString(digest[:])
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -153,12 +157,12 @@ func newPyPIUpstream(t *testing.T) (*httptest.Server, []byte) {
 			if strings.Contains(r.Header.Get("Accept"), pypiJSONType) {
 				w.Header().Set("Content-Type", pypiJSONType)
 				_, _ = w.Write([]byte(`{"meta":{"api-version":"1.1"},"name":"foo","versions":["1.0.0"],"files":[{"filename":"` + pypiWheel +
-					`","url":"` + fileURL + `","hashes":{"sha256":"abc"},"requires-python":">=3.8","size":` + strconv.Itoa(len(wheel)) +
+					`","url":"` + fileURL + `","hashes":{"sha256":"` + wheelHash + `"},"requires-python":">=3.8","size":` + strconv.Itoa(len(wheel)) +
 					`,"upload-time":"` + pypiUploaded + `","yanked":false,"core-metadata":true}]}`))
 				return
 			}
 			w.Header().Set("Content-Type", "text/html")
-			_, _ = w.Write([]byte(`<html><body><a href="` + fileURL + `#sha256=abc" data-requires-python="&gt;=3.8">` + pypiWheel + `</a></body></html>`))
+			_, _ = w.Write([]byte(`<html><body><a href="` + fileURL + `#sha256=` + wheelHash + `" data-requires-python="&gt;=3.8">` + pypiWheel + `</a></body></html>`))
 		case "/packages/" + pypiWheel:
 			_, _ = w.Write(wheel)
 		case "/packages/" + pypiWheel + ".metadata":

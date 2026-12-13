@@ -103,21 +103,15 @@ func NewClient(config Config) *Client {
 		config.MaxConnsPerHost = 100
 	}
 
-	transport := &http.Transport{
-		MaxIdleConns:        100,
-		MaxIdleConnsPerHost: config.MaxConnsPerHost,
-		MaxConnsPerHost:     config.MaxConnsPerHost,
-		IdleConnTimeout:     90 * time.Second,
-		DisableCompression:  false,
-	}
-
 	httpClient := &http.Client{
 		Timeout:       config.Timeout,
-		Transport:     transport,
+		Transport:     newTransport(config.MaxConnsPerHost),
 		CheckRedirect: noAutoRedirect,
 	}
 
-	hopTransport := transport.Clone()
+	// Not transport.Clone(): a clone keeps the "h2" ALPN offer of the original but not its
+	// HTTP/2 setup, so an HTTP/2 server's reply reaches an HTTP/1 reader.
+	hopTransport := newTransport(config.MaxConnsPerHost)
 	if !config.AllowPrivateRedirects {
 		hopTransport.DialContext = (&net.Dialer{Timeout: 30 * time.Second, Control: refusePrivateAddress}).DialContext
 	}
@@ -389,6 +383,17 @@ type RedirectCheck func(*url.URL) error
 var errRedirectNotAllowed = errors.New(errors.ErrCodeUpstreamError, "redirect refused")
 
 func noAutoRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+// newTransport keeps HTTP/2 on, which a custom DialContext would otherwise switch off.
+func newTransport(maxConnsPerHost int) *http.Transport {
+	return &http.Transport{
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: maxConnsPerHost,
+		MaxConnsPerHost:     maxConnsPerHost,
+		IdleConnTimeout:     90 * time.Second,
+		ForceAttemptHTTP2:   true,
+	}
+}
 
 // send performs req and follows redirects itself, so each hop is vetted and, once the
 // host changes, dialed through the guard that refuses private addresses.

@@ -85,4 +85,6 @@ ENV SCANNER_MODE=true \
 
 # Run the scanner in background mode
 # The scanner runs the same serve command but uses SCANNER_MODE env var
-CMD ["/usr/local/bin/gohoarder", "serve"]
+# and configuration to determine its role
+ENTRYPOINT ["/usr/local/bin/gohoarder"]
+CMD ["serve"]

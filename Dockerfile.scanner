@@ -2,6 +2,14 @@
 # This Dockerfile expects a PRE-BUILT binary from GoReleaser (no compilation)
 # GoReleaser injects the platform-specific binary automatically
 
+# govulncheck is built on the build platform (amd64) and cross-compiled for
+# TARGETARCH, so the arm64 image does not compile Go under QEMU: that step
+# stalled past GoReleaser's 60m timeout in the 2026-12-18 release.
+FROM --platform=$BUILDPLATFORM mirror.gcr.io/library/golang:1.26-alpine AS govuln-builder
+ARG TARGETARCH
+RUN mkdir -p /out && CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && \
+    if [ -f /go/bin/linux_${TARGETARCH}/govulncheck ]; then cp /go/bin/linux_${TARGETARCH}/govulncheck /out/govulncheck; else cp /go/bin/govulncheck /out/govulncheck; fi
+
 FROM --platform=$TARGETPLATFORM mirror.gcr.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 ARG TARGETARCH
@@ -29,8 +37,7 @@ RUN curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/v0.76.2/contr
 RUN curl -sSfL https://raw.githubusercontent.com/anchore/grype/v0.121.2/install.sh | sh -s -- -b /usr/local/bin v0.121.2
 
 # Install govulncheck for Go vulnerability scanning
-RUN go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && \
-    mv /root/go/bin/govulncheck /usr/local/bin/
+COPY --from=govuln-builder /out/govulncheck /usr/local/bin/govulncheck
 
 # Install pip-audit for Python package vulnerability scanning
 RUN pip3 install --no-cache-dir pip-audit==2.10.1 --break-system-packages

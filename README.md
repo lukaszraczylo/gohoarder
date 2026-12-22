@@ -1182,6 +1182,12 @@ export GOPROXY="http://localhost:8080/go"  # ✅ Correct
 # NOT: export GOPROXY="http://localhost:8080/go,direct"  # ❌ Wrong
 ```
 
+#### 404, 410, and 502 from package proxies
+
+The Go, npm, and PyPI proxies pass through upstream `404 Not Found` and `410 Gone` responses. Go uses these responses to keep looking for the module that provides the requested package.
+
+For Go ZIP downloads, GoHoarder can still serve the module from Git after an upstream `404`. Other upstream fetch failures return `502 Bad Gateway`.
+
 #### 403 Forbidden for clean packages
 
 **Cause:** Security scanner detected a vulnerability, or threshold is too strict.

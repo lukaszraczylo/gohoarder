@@ -151,14 +151,14 @@ func (h *Handler) handleIndex(ctx context.Context, w http.ResponseWriter, r *htt
 		}
 		if statusCode != http.StatusOK {
 			_ = body.Close()
-			return nil, fmt.Errorf("upstream returned status %d", statusCode)
+			return nil, &network.StatusError{Code: statusCode}
 		}
 		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
 	})
 
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch PyPI index")
-		http.Error(w, "Failed to fetch PyPI index", http.StatusBadGateway)
+		http.Error(w, "Failed to fetch PyPI index", network.ResponseStatus(err))
 		return
 	}
 	defer func() {
@@ -199,14 +199,14 @@ func (h *Handler) handlePackagePage(ctx context.Context, w http.ResponseWriter, 
 		}
 		if statusCode != http.StatusOK {
 			_ = body.Close()
-			return nil, fmt.Errorf("upstream returned status %d", statusCode)
+			return nil, &network.StatusError{Code: statusCode}
 		}
 		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
 	})
 
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch package page")
-		http.Error(w, "Failed to fetch package page", http.StatusBadGateway)
+		http.Error(w, "Failed to fetch package page", network.ResponseStatus(err))
 		return
 	}
 	defer func() {
@@ -349,7 +349,7 @@ func (h *Handler) handlePackageFile(ctx context.Context, w http.ResponseWriter, 
 		}
 		if statusCode != http.StatusOK {
 			_ = body.Close()
-			return nil, fmt.Errorf("upstream returned status %d", statusCode)
+			return nil, &network.StatusError{Code: statusCode}
 		}
 		return &cache.FetchResult{Data: body, UpstreamURL: originalURL, ReleaseVersion: version}, nil
 	})
@@ -363,8 +363,8 @@ func (h *Handler) handlePackageFile(ctx context.Context, w http.ResponseWriter, 
 			return
 		}
 
-		// All other errors return 502 Bad Gateway (upstream issues)
-		http.Error(w, "Failed to fetch package file", http.StatusBadGateway)
+		// Upstream 404 and 410 pass through; all other errors are 502
+		http.Error(w, "Failed to fetch package file", network.ResponseStatus(err))
 		return
 	}
 	defer func() {

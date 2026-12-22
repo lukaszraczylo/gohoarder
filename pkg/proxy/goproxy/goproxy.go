@@ -131,14 +131,14 @@ func (h *Handler) handleList(ctx context.Context, w http.ResponseWriter, r *http
 		}
 		if statusCode != http.StatusOK {
 			_ = body.Close() // #nosec G104 -- Cleanup, error not critical
-			return nil, fmt.Errorf("upstream returned status %d", statusCode)
+			return nil, &network.StatusError{Code: statusCode}
 		}
 		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
 	})
 
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch version list")
-		http.Error(w, "Failed to fetch version list", http.StatusBadGateway)
+		http.Error(w, "Failed to fetch version list", network.ResponseStatus(err))
 		return
 	}
 	defer func() { _ = entry.Data.Close() }() // #nosec G104 -- Cleanup, error not critical
@@ -174,14 +174,14 @@ func (h *Handler) handleInfo(ctx context.Context, w http.ResponseWriter, r *http
 		}
 		if statusCode != http.StatusOK {
 			_ = body.Close() // #nosec G104 -- Cleanup, error not critical
-			return nil, fmt.Errorf("upstream returned status %d", statusCode)
+			return nil, &network.StatusError{Code: statusCode}
 		}
 		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
 	})
 
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch version info")
-		http.Error(w, "Failed to fetch version info", http.StatusBadGateway)
+		http.Error(w, "Failed to fetch version info", network.ResponseStatus(err))
 		return
 	}
 	defer func() { _ = entry.Data.Close() }() // #nosec G104 -- Cleanup, error not critical
@@ -217,14 +217,14 @@ func (h *Handler) handleMod(ctx context.Context, w http.ResponseWriter, r *http.
 		}
 		if statusCode != http.StatusOK {
 			_ = body.Close() // #nosec G104 -- Cleanup, error not critical
-			return nil, fmt.Errorf("upstream returned status %d", statusCode)
+			return nil, &network.StatusError{Code: statusCode}
 		}
 		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
 	})
 
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch go.mod")
-		http.Error(w, "Failed to fetch go.mod", http.StatusBadGateway)
+		http.Error(w, "Failed to fetch go.mod", network.ResponseStatus(err))
 		return
 	}
 	defer func() { _ = entry.Data.Close() }() // #nosec G104 -- Cleanup, error not critical
@@ -279,7 +279,11 @@ func (h *Handler) handleZip(ctx context.Context, w http.ResponseWriter, r *http.
 				Int("upstream_status", statusCode).
 				Msg("Upstream proxy returned not found, trying git fallback")
 
-			return h.fetchModuleFromGit(ctx, modulePath, version, credentials)
+			result, gitErr := h.fetchModuleFromGit(ctx, modulePath, version, credentials)
+			if gitErr != nil && statusCode == http.StatusNotFound {
+				return nil, fmt.Errorf("%w: %w", &network.StatusError{Code: statusCode}, gitErr)
+			}
+			return result, gitErr
 		}
 
 		// Other errors
@@ -289,7 +293,7 @@ func (h *Handler) handleZip(ctx context.Context, w http.ResponseWriter, r *http.
 		if err != nil {
 			return nil, err
 		}
-		return nil, fmt.Errorf("upstream returned status %d", statusCode)
+		return nil, &network.StatusError{Code: statusCode}
 	})
 
 	if err != nil {
@@ -301,8 +305,8 @@ func (h *Handler) handleZip(ctx context.Context, w http.ResponseWriter, r *http.
 			return
 		}
 
-		// All other errors return 502 Bad Gateway (upstream issues)
-		http.Error(w, "Failed to fetch module zip", http.StatusBadGateway)
+		// Upstream 404 and 410 pass through; all other errors are 502
+		http.Error(w, "Failed to fetch module zip", network.ResponseStatus(err))
 		return
 	}
 	defer func() { _ = entry.Data.Close() }() // #nosec G104 -- Cleanup, error not critical
@@ -392,14 +396,14 @@ func (h *Handler) handleLatest(ctx context.Context, w http.ResponseWriter, r *ht
 		}
 		if statusCode != http.StatusOK {
 			_ = body.Close() // #nosec G104 -- Cleanup, error not critical
-			return nil, fmt.Errorf("upstream returned status %d", statusCode)
+			return nil, &network.StatusError{Code: statusCode}
 		}
 		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
 	})
 
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch latest version")
-		http.Error(w, "Failed to fetch latest version", http.StatusBadGateway)
+		http.Error(w, "Failed to fetch latest version", network.ResponseStatus(err))
 		return
 	}
 	defer func() { _ = entry.Data.Close() }() // #nosec G104 -- Cleanup, error not critical

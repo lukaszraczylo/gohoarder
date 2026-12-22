@@ -119,14 +119,14 @@ func (h *Handler) handleMetadata(ctx context.Context, w http.ResponseWriter, r *
 		}
 		if statusCode != http.StatusOK {
 			_ = body.Close()
-			return nil, fmt.Errorf("upstream returned status %d", statusCode)
+			return nil, &network.StatusError{Code: statusCode}
 		}
 		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
 	})
 
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch package metadata")
-		http.Error(w, "Failed to fetch package metadata", http.StatusBadGateway)
+		http.Error(w, "Failed to fetch package metadata", network.ResponseStatus(err))
 		return
 	}
 	defer func() {
@@ -206,7 +206,7 @@ func (h *Handler) handleTarball(ctx context.Context, w http.ResponseWriter, r *h
 		}
 		if statusCode != http.StatusOK {
 			_ = body.Close()
-			return nil, fmt.Errorf("upstream returned status %d", statusCode)
+			return nil, &network.StatusError{Code: statusCode}
 		}
 		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
 	})
@@ -220,8 +220,8 @@ func (h *Handler) handleTarball(ctx context.Context, w http.ResponseWriter, r *h
 			return
 		}
 
-		// All other errors return 502 Bad Gateway (upstream issues)
-		http.Error(w, "Failed to fetch package tarball", http.StatusBadGateway)
+		// Upstream 404 and 410 pass through; all other errors are 502
+		http.Error(w, "Failed to fetch package tarball", network.ResponseStatus(err))
 		return
 	}
 	defer func() {

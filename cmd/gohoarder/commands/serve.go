@@ -8,6 +8,7 @@ import (
 	"github.com/lukaszraczylo/gohoarder/pkg/app"
 	"github.com/lukaszraczylo/gohoarder/pkg/config"
 	"github.com/lukaszraczylo/gohoarder/pkg/logger"
+	telemetry "github.com/lukaszraczylo/oss-telemetry"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
@@ -47,6 +48,8 @@ func runServe(cmd *cobra.Command, args []string) error {
 		Str("version", version.Version).
 		Str("commit", version.GitCommit).
 		Msg("Starting GoHoarder")
+
+	telemetry.Send("gohoarder", version.Version)
 
 	// Create and run application
 	application, err := app.New(cfg)

@@ -57,6 +57,7 @@ GoHoarder is a transparent pass-through cache proxy that supports npm, pip, and 
 - [Architecture](#-architecture)
 - [Development](#-development)
 - [Troubleshooting](#-troubleshooting)
+- [Telemetry](#telemetry)
 - [Contributing](#-contributing)
 
 ---
@@ -1248,6 +1249,14 @@ logging:
 | **yarn** | ❌ No | ✅ **ENFORCED** | 403 Forbidden ✅ |
 
 **⚠️ KEY TAKEAWAY:** Never use fallback mechanisms (like Go's `,direct`) as they completely bypass security scanning!
+
+---
+
+## Telemetry
+
+On startup `gohoarder serve` sends one anonymous adoption ping: project name, version and timestamp. It has a 2-second timeout and cannot block startup.
+
+To opt out, set `DO_NOT_TRACK=1`, `OSS_TELEMETRY_DISABLED=1` or `GOHOARDER_DISABLE_TELEMETRY=1`. See [oss-telemetry](https://github.com/lukaszraczylo/oss-telemetry#disabling-telemetry) for the wire format and source.
 
 ---
 

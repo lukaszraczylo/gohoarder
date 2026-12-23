@@ -108,6 +108,8 @@ server:
   #     value: "s3"
   #   - name: GOHOARDER_STORAGE_S3_BUCKET
   #     value: "my-bucket"
+  #   - name: GOHOARDER_DISABLE_TELEMETRY
+  #     value: "1"
   #   - name: GOHOARDER_METADATA_POSTGRESQL_PASSWORD
   #     valueFrom:
   #       secretKeyRef:

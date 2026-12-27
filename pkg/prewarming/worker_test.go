@@ -33,15 +33,24 @@ func (f *fakeFetcher) Fetch(_ context.Context, pkg PackageInfo) error {
 
 type fakePopularity struct {
 	top, trending []analytics.PopularPackage
+	mu            sync.Mutex
 	topLimit      int
 }
 
 func (p *fakePopularity) GetTopPackages(limit int) []analytics.PopularPackage {
+	p.mu.Lock()
 	p.topLimit = limit
+	p.mu.Unlock()
 	return p.top
 }
 
 func (p *fakePopularity) GetTrendingPackages(int) []analytics.PopularPackage { return p.trending }
+
+func (p *fakePopularity) recordedTopLimit() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.topLimit
+}
 
 func samplePopularity() *fakePopularity {
 	return &fakePopularity{
@@ -60,7 +69,7 @@ func TestCycleFetchesEachPopularPackageOnceAsLatest(t *testing.T) {
 	for _, p := range f.got {
 		assert.Equal(t, LatestVersion, p.Version)
 	}
-	assert.Equal(t, 7, pop.topLimit)
+	assert.Equal(t, 7, pop.recordedTopLimit())
 }
 
 func TestFetchFailureDoesNotStopTheCycle(t *testing.T) {

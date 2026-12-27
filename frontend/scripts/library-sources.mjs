@@ -37,7 +37,7 @@ export function librarySources(root) {
     const idx = join(dist, 'index.js')
     const src = readFileSync(idx, 'utf8')
     const localFile = new Map()
-    for (const m of src.matchAll(/^import\s+(?:(\w+)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s*"(\.[^"]+)";?$/gm)) {
+    for (const m of src.matchAll(/^import\s+(?:([A-Za-z0-9_$]+)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s*"(\.[^"]+)";?$/gm)) {
       const target = resolveJs(idx, m[3])
       if (!target) continue
       if (m[1]) localFile.set(m[1], target)

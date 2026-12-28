@@ -97,3 +97,19 @@ func TestCanonicalPath(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionFromMetadataPath(t *testing.T) {
+	tests := []struct{ path, packageName, want string }{
+		{"/@pnpm/exe.linux-x64", "@pnpm/exe.linux-x64", ""},          // packument
+		{"/@pnpm/exe.linux-x64/12.31.0", "@pnpm/exe.linux-x64", "12.31.0"},
+		{"/express", "express", ""},                                   // packument
+		{"/express/4.18.2", "express", "4.18.2"},                      // version doc
+		{"/@types/node", "@types/node", ""},
+		{"/@types/node/20.0.0", "@types/node", "20.0.0"},
+	}
+	for _, tt := range tests {
+		if got := versionFromMetadataPath(tt.path, tt.packageName); got != tt.want {
+			t.Errorf("versionFromMetadataPath(%q, %q) = %q, want %q", tt.path, tt.packageName, got, tt.want)
+		}
+	}
+}

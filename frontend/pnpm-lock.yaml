@@ -23,8 +23,8 @@ importers:
         specifier: 7.3.1
         version: 7.3.1
       '@perfect-design/ui':
-        specifier: 0.4.2
-        version: 0.4.2(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(tailwindcss@4.3.5)(vue@3.5.48(typescript@6.0.3))
+        specifier: 0.6.1
+        version: 0.6.1(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(tailwindcss@4.3.5)(vue@3.5.48(typescript@6.0.3))
       axios:
         specifier: ^1.20.0
         version: 1.23.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
@@ -184,8 +184,8 @@ packages:
   '@oxc-project/types@0.163.0':
     resolution: {integrity: sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w==}
 
-  '@perfect-design/ui@0.4.2':
-    resolution: {integrity: sha512-r4nVhv5J8fT3sBwsD9XRL+Fz6n1pKlCwU/KoNkOfdReWtBeJvL5F2AJ62txFr7OTeuH6Szh9VI97flSAz6EQPA==}
+  '@perfect-design/ui@0.6.1':
+    resolution: {integrity: sha512-SNPAx/lUi0oL8LqGW8xHo7QLLmLfmekwIWPBrDyn+pWphx87ZES49xOiKLOQBDWH5YZ8U7D6tOJauCGw3pY61w==}
     peerDependencies:
       pinia: ^3.0.0 || ^4.0.0
       tailwindcss: ^4.1.0
@@ -1718,7 +1718,7 @@ snapshots:
 
   '@oxc-project/types@0.163.0': {}
 
-  '@perfect-design/ui@0.4.2(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(tailwindcss@4.3.5)(vue@3.5.48(typescript@6.0.3))':
+  '@perfect-design/ui@0.6.1(pinia@4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3)))(tailwindcss@4.3.5)(vue@3.5.48(typescript@6.0.3))':
     dependencies:
       pinia: 4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3))
       reka-ui: 2.11.0(vue@3.5.48(typescript@6.0.3))

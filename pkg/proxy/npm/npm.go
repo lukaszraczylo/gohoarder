@@ -109,7 +109,20 @@ func (h *Handler) handleMetadata(ctx context.Context, w http.ResponseWriter, r *
 	url := h.upstream + path
 	packageName := extractPackageName(path)
 
-	entry, err := h.cache.Get(ctx, "npm", packageName, "metadata", func(ctx context.Context) (*cache.FetchResult, error) {
+	// A metadata request is either the packument (/npm/<name>) or a single
+	// version document (/npm/<name>/<version>). Both carry the package name, so
+	// caching both under "metadata" collides: the first one stored wins and the
+	// other gets served the wrong document — a version document has no
+	// "versions" or "dist-tags", so the next reader hit "cannot read properties
+	// of undefined". The version segment (when present) is the cache version, so
+	// the two documents never collide, and the version document stays distinct
+	// from the tarball (same version, different payload).
+	cacheVersion := "metadata"
+	if v := versionFromMetadataPath(path, packageName); v != "" {
+		cacheVersion = "metadata/" + v
+	}
+
+	entry, err := h.cache.Get(ctx, "npm", packageName, cacheVersion, func(ctx context.Context) (*cache.FetchResult, error) {
 		body, statusCode, fetchErr := h.client.Get(ctx, url, nil)
 		if fetchErr != nil {
 			return nil, fetchErr
@@ -404,6 +417,18 @@ func extractTarballInfo(path string) (string, string) {
 	version := strings.TrimPrefix(tarballName, tarballPrefix(packageName))
 
 	return packageName, version
+}
+
+// versionFromMetadataPath returns the version segment of a version-document
+// metadata path ("/@scope/name/1.2.3" → "1.2.3"), or "" for the packument
+// ("/@scope/name").
+func versionFromMetadataPath(path, packageName string) string {
+	rest := strings.TrimPrefix(path, "/"+packageName)
+	rest = strings.TrimPrefix(rest, "/")
+	if rest == path || rest == "" {
+		return ""
+	}
+	return rest
 }
 
 // getProxyBaseURL constructs the proxy base URL from the request

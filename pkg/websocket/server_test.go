@@ -118,15 +118,13 @@ func TestConcurrentConnectionsCloseNoPanic(t *testing.T) {
 	// in-loop unregisters. This is the double-close race scenario.
 	cancel()
 
-	// Give run loop and pumps time to exit.
-	time.Sleep(500 * time.Millisecond)
-	runtime.GC()
-
-	endGoros := runtime.NumGoroutine()
-	// Allow some slack: test runtime, pollers, etc. We just want to catch
-	// catastrophic per-connection leaks (would scale with N=32).
-	if endGoros > startGoros+8 {
-		t.Errorf("possible goroutine leak: start=%d end=%d", startGoros, endGoros)
+	// Slack covers test runtime goroutines; a per-connection leak scales with N.
+	deadline = time.Now().Add(5 * time.Second)
+	for runtime.NumGoroutine() > startGoros+8 {
+		if time.Now().After(deadline) {
+			t.Fatalf("possible goroutine leak: start=%d end=%d", startGoros, runtime.NumGoroutine())
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 

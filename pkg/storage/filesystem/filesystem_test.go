@@ -670,7 +670,7 @@ func BenchmarkFilesystemPut(b *testing.B) {
 	defer os.RemoveAll(tempDir)
 
 	fs, _ := New(tempDir, 1024*1024*1024)
-	defer fs.Close()                      // #nosec G104 -- Cleanup, error not critical
+	defer fs.Close() // #nosec G104 -- Cleanup, error not critical
 
 	ctx := context.Background()
 	data := strings.Repeat("x", 1024)

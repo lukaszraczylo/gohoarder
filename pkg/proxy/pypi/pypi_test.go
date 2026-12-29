@@ -89,10 +89,7 @@ func TestHandlePackageFile_SSRFRejected(t *testing.T) {
 }
 
 func TestHandlePackageFile_AllowedHostNotRejected(t *testing.T) {
-	// Sanity check: an allowlisted host should NOT be rejected at the SSRF
-	// guard. We don't have a real cache so the call will fail later with a
-	// non-400 status — that's fine, we only assert the SSRF guard didn't
-	// fire.
+	// Only the SSRF guard is under test: with no cache the request fails later with another status.
 	h := newHandlerForSSRFTest()
 
 	path := "/example/example-1.0.0.whl"
@@ -102,8 +99,7 @@ func TestHandlePackageFile_AllowedHostNotRejected(t *testing.T) {
 	w := httptest.NewRecorder()
 
 	defer func() {
-		// nil cache will panic when reached — recover and treat as "guard
-		// did not block", which is the property we care about.
+		// The nil cache panics once the guard passes.
 		_ = recover()
 	}()
 
@@ -115,12 +111,10 @@ func TestHandlePackageFile_AllowedHostNotRejected(t *testing.T) {
 }
 
 func TestRewritePackagePageURLs_QueryEscape(t *testing.T) {
-	// Original URL contains characters that strings.ReplaceAll(&,=) would miss:
-	// '?', '#', '+'. Verify url.QueryEscape handles them.
 	html := `<a href="https://files.pythonhosted.org/packages/x/y+z/foo-1.0.whl?token=abc#frag">link</a>`
 	out := rewritePackagePageURLs(html, "foo", "http://proxy/pypi")
 
-	// '+' must be encoded (otherwise PyPI would interpret as space)
+	// A bare '+' in a query means a space.
 	if !contains(out, "original_url=https%3A%2F%2Ffiles.pythonhosted.org%2Fpackages%2Fx%2Fy%2Bz%2Ffoo-1.0.whl%3Ftoken%3Dabc%23frag") {
 		t.Errorf("expected fully URL-encoded original_url, got: %s", out)
 	}

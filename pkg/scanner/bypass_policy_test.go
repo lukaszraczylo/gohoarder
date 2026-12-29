@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A vulnerability covered by an active bypass must not block under any block_on_severity.
 func TestCheckVulnerabilities_BypassedCVENeverBlocks(t *testing.T) {
 	policies := []string{"CRITICAL", "HIGH", "MODERATE", "MEDIUM", "LOW", "none", ""}
 	severities := []string{"CRITICAL", "HIGH", "MODERATE", "MEDIUM", "LOW", "UNKNOWN"}
@@ -43,7 +42,6 @@ func TestCheckVulnerabilities_BypassedCVENeverBlocks(t *testing.T) {
 	}
 }
 
-// An unbypassed vulnerability at or above the policy severity still blocks.
 func TestCheckVulnerabilities_UnbypassedCVEBlocksAtPolicy(t *testing.T) {
 	store := &stubBypassStore{
 		stubMetadataStore: &stubMetadataStore{},

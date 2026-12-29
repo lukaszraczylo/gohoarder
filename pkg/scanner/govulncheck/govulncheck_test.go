@@ -18,7 +18,7 @@ import (
 )
 
 // The .stream fixtures are real govulncheck 1.9.0 `-json` output, cut down to the config, finding and
-// referenced osv messages, and real `go list` output (see FINDINGS GH-25).
+// referenced osv messages, and real `go list` output.
 func abs(t *testing.T, name string) string {
 	t.Helper()
 	p, err := filepath.Abs(filepath.Join("testdata", name))

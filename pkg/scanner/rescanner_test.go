@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// rescanStore serves a fixed package list and keeps saved scan results.
 type rescanStore struct {
 	results   map[string]*metadata.ScanResult
 	packages  []*metadata.Package
@@ -45,7 +44,6 @@ func (s *rescanStore) SaveScanResult(ctx context.Context, r *metadata.ScanResult
 	return s.stubMetadataStore.SaveScanResult(ctx, r)
 }
 
-// countingScanner records how often each package is scanned.
 type countingScanner struct {
 	calls map[string]int
 	mu    sync.Mutex

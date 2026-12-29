@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeBroadcaster records BroadcastEvent calls for assertions.
 type fakeBroadcaster struct {
 	events []fakeBroadcastEvent
 	mu     sync.Mutex
@@ -41,7 +40,6 @@ func (f *fakeBroadcaster) snapshot() []fakeBroadcastEvent {
 	return out
 }
 
-// stubScanner is a minimal Scanner implementation for tests.
 type stubScanner struct {
 	result *metadata.ScanResult
 	err    error
@@ -63,7 +61,7 @@ func (s *stubScanner) Scan(_ context.Context, registry, packageName, version, _ 
 
 func (s *stubScanner) Health(context.Context) error { return nil }
 
-// stubMetadataStore is a minimal MetadataStore — only SaveScanResult is exercised.
+// stubMetadataStore records SaveScanResult only.
 type stubMetadataStore struct {
 	saveErr      error
 	savedResults []*metadata.ScanResult
@@ -80,7 +78,6 @@ func (m *stubMetadataStore) SaveScanResult(_ context.Context, r *metadata.ScanRe
 	return nil
 }
 
-// All other MetadataStore methods are unused by ScanPackage — stub to satisfy interface.
 func (m *stubMetadataStore) SavePackage(context.Context, *metadata.Package) error { return nil }
 func (m *stubMetadataStore) GetPackage(context.Context, string, string, string) (*metadata.Package, error) {
 	return nil, hoardererrors.NotFound("not implemented")
@@ -166,8 +163,6 @@ func newTestManager(t *testing.T, store metadata.MetadataStore) *Manager {
 	return mgr
 }
 
-// TestBroadcaster_ScanCompleteSuccess verifies EventScanComplete fires
-// after a successful scan with the expected payload shape.
 func TestBroadcaster_ScanCompleteSuccess(t *testing.T) {
 	store := &stubMetadataStore{}
 	mgr := newTestManager(t, store)
@@ -201,8 +196,6 @@ func TestBroadcaster_ScanCompleteSuccess(t *testing.T) {
 	assert.Equal(t, 0, payload["vulnerability_count"])
 }
 
-// TestBroadcaster_ScanCompleteAllScannersFailed verifies that the
-// synthetic-error path still fires EventScanComplete with status=error.
 func TestBroadcaster_ScanCompleteAllScannersFailed(t *testing.T) {
 	store := &stubMetadataStore{}
 	mgr := newTestManager(t, store)
@@ -226,8 +219,6 @@ func TestBroadcaster_ScanCompleteAllScannersFailed(t *testing.T) {
 	assert.Equal(t, string(metadata.ScanStatusError), payload["status"])
 }
 
-// TestBroadcaster_NoEmitOnSaveError verifies no event is emitted when
-// the metadata store fails to persist the scan result.
 func TestBroadcaster_NoEmitOnSaveError(t *testing.T) {
 	store := &stubMetadataStore{saveErr: errors.New("db down")}
 	mgr := newTestManager(t, store)
@@ -249,8 +240,6 @@ func TestBroadcaster_NoEmitOnSaveError(t *testing.T) {
 	assert.Empty(t, bc.snapshot(), "no event should fire when SaveScanResult fails")
 }
 
-// TestBroadcaster_DisabledNoEmit verifies disabled scanner manager
-// silently no-ops and emits nothing.
 func TestBroadcaster_DisabledNoEmit(t *testing.T) {
 	store := &stubMetadataStore{}
 	cfg := config.SecurityConfig{Enabled: false}
@@ -265,7 +254,6 @@ func TestBroadcaster_DisabledNoEmit(t *testing.T) {
 	assert.Empty(t, bc.snapshot())
 }
 
-// TestBroadcaster_NilBroadcasterSafe ensures nil broadcaster is safe.
 func TestBroadcaster_NilBroadcasterSafe(t *testing.T) {
 	store := &stubMetadataStore{}
 	mgr := newTestManager(t, store)
@@ -273,7 +261,6 @@ func TestBroadcaster_NilBroadcasterSafe(t *testing.T) {
 		ID: "r", Scanner: "stub", ScannedAt: time.Now(), Status: metadata.ScanStatusClean,
 	}})
 
-	// No SetBroadcaster.
 	err := mgr.ScanPackage(context.Background(), "npm", "x", "1", "/tmp/dummy")
 	require.NoError(t, err)
 }
@@ -294,9 +281,8 @@ func (m *stubBypassStore) GetScanResult(context.Context, string, string, string)
 	return m.scan, nil
 }
 
-// TestCheckVulnerabilities_GoPackageBypassNaturalTarget verifies a package
-// bypass targeting the natural Go module path matches a package stored under
-// its cache-key name (modulePath/@v/version.zip).
+// A package bypass on the module path must match the row stored under the cache key
+// (modulePath/@v/version.zip).
 func TestCheckVulnerabilities_GoPackageBypassNaturalTarget(t *testing.T) {
 	store := &stubBypassStore{
 		stubMetadataStore: &stubMetadataStore{},
@@ -314,8 +300,6 @@ func TestCheckVulnerabilities_GoPackageBypassNaturalTarget(t *testing.T) {
 	}
 	mgr := newTestManager(t, store)
 
-	// The package is stored under the cache-key name; the version is passed
-	// separately. The bypass target uses the natural module path.
 	blocked, reason, err := mgr.CheckVulnerabilities(
 		context.Background(), "go", "github.com/foo/bar/@v/v1.2.3.zip", "v1.2.3")
 	require.NoError(t, err)
@@ -323,11 +307,7 @@ func TestCheckVulnerabilities_GoPackageBypassNaturalTarget(t *testing.T) {
 	assert.Equal(t, "", reason)
 }
 
-// TestCheckVulnerabilities_GoPackageBypassNotFound verifies a package bypass
-// targeting a different module does NOT unblock the Go package. Its stored
-// scan result is clean, so CheckVulnerabilities returns not-blocked anyway;
-// to make the package-block path observable we use a scan result with a
-// high-severity vulnerability and zero thresholds (block any non-zero).
+// A bypass for another module must not unblock this one.
 func TestCheckVulnerabilities_GoPackageBypassNotFound(t *testing.T) {
 	store := &stubBypassStore{
 		stubMetadataStore: &stubMetadataStore{},

@@ -140,13 +140,13 @@ func TestFilterAffectedAdvisoriesEmptyVersion(t *testing.T) {
 func TestFilterAffectedAdvisoriesFiltersByRange(t *testing.T) {
 	s := &Scanner{}
 	in := []GHSAAdvisory{
-		{ // matches
+		{
 			GHSAID: "MATCH",
 			Vulnerabilities: []GHSAVulnerability{
 				{VulnerableVersions: ">= 1.0.0, < 2.0.0"},
 			},
 		},
-		{ // does not match
+		{
 			GHSAID: "MISS",
 			Vulnerabilities: []GHSAVulnerability{
 				{VulnerableVersions: ">= 3.0.0"},

@@ -11,14 +11,11 @@ import (
 
 // Config holds GORM store configuration
 type Config struct {
-	// Database connection
 	Driver string // "sqlite", "postgres", "mysql"
 	DSN    string // Data Source Name
 
-	// GORM settings
 	LogLevel string // "silent", "error", "warn", "info"
 
-	// Connection pool
 	MaxOpenConns    int
 	MaxIdleConns    int
 	ConnMaxLifetime time.Duration
@@ -33,7 +30,6 @@ func (c *Config) Validate() error {
 		return errors.New(errors.ErrCodeInvalidConfig, "DSN is required")
 	}
 
-	// Set defaults
 	if c.MaxOpenConns == 0 {
 		c.MaxOpenConns = 25
 	}

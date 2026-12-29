@@ -31,7 +31,6 @@ func (s *GORMStoreV2) SaveAPIKey(ctx context.Context, key *metadata.APIKey) erro
 		model.CreatedAt = time.Now()
 	}
 
-	// Upsert on primary key. Updates all columns on conflict — keeps the call
 	// site simple (Generate then Revoke both flow through here).
 	err := s.db.WithContext(ctx).
 		Clauses(clause.OnConflict{

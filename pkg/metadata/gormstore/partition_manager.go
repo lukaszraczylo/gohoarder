@@ -28,7 +28,6 @@ func NewPartitionManager(db *gorm.DB) *PartitionManager {
 
 // EnsurePartitions ensures required partitions exist for current and future months
 func (pm *PartitionManager) EnsurePartitions() error {
-	// Check if we're using PostgreSQL
 	if pm.db.Name() != "postgres" {
 		log.Debug().Msg("Partitioning only supported on PostgreSQL, skipping")
 		return nil
@@ -40,17 +39,14 @@ func (pm *PartitionManager) EnsurePartitions() error {
 		return err
 	}
 
-	// Create partitions for download_events
 	if err := pm.ensureDownloadEventPartitions(); err != nil {
 		return err
 	}
 
-	// Create partitions for audit_log
 	if err := pm.ensureAuditLogPartitions(); err != nil {
 		return err
 	}
 
-	// Set up automatic partition creation
 	if err := pm.createPartitionFunction(); err != nil {
 		log.Warn().Err(err).Msg("Failed to create partition function (may already exist)")
 	}
@@ -60,7 +56,6 @@ func (pm *PartitionManager) EnsurePartitions() error {
 
 // ensureDownloadEventPartitions creates download_events partitions
 func (pm *PartitionManager) ensureDownloadEventPartitions() error {
-	// Check if table is already partitioned
 	var isPartitioned bool
 	err := pm.db.Raw(`
 		SELECT EXISTS (
@@ -76,12 +71,10 @@ func (pm *PartitionManager) ensureDownloadEventPartitions() error {
 	if !isPartitioned {
 		log.Info().Msg("Converting download_events to partitioned table")
 
-		// Rename existing table
 		if err := pm.db.Exec("ALTER TABLE IF EXISTS download_events RENAME TO download_events_old").Error; err != nil {
 			log.Warn().Err(err).Msg("Could not rename old table (may not exist)")
 		}
 
-		// Create partitioned table
 		createTableSQL := `
 			CREATE TABLE IF NOT EXISTS download_events (
 				id             BIGSERIAL,
@@ -116,13 +109,11 @@ func (pm *PartitionManager) ensureDownloadEventPartitions() error {
 
 // createDownloadEventPartition creates a partition for a specific month
 func (pm *PartitionManager) createDownloadEventPartition(month time.Time) error {
-	// Truncate to start of month
 	startOfMonth := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC)
 	endOfMonth := startOfMonth.AddDate(0, 1, 0)
 
 	partitionName := fmt.Sprintf("download_events_%d_%02d", month.Year(), month.Month())
 
-	// Check if partition already exists
 	var exists bool
 	err := pm.db.Raw("SELECT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = ?)", partitionName).Scan(&exists).Error
 	if err != nil {
@@ -134,7 +125,6 @@ func (pm *PartitionManager) createDownloadEventPartition(month time.Time) error 
 		return nil
 	}
 
-	// Create partition
 	createPartitionSQL := fmt.Sprintf(`
 		CREATE TABLE %s PARTITION OF download_events
 		FOR VALUES FROM ('%s') TO ('%s')
@@ -144,7 +134,6 @@ func (pm *PartitionManager) createDownloadEventPartition(month time.Time) error 
 		return fmt.Errorf("failed to create partition %s: %w", partitionName, err)
 	}
 
-	// Create indexes on partition
 	indexSQL := []string{
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s_package_idx ON %s(package_id, downloaded_at)", partitionName, partitionName),
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s_registry_idx ON %s(registry_id)", partitionName, partitionName),
@@ -206,7 +195,6 @@ func (pm *PartitionManager) ensureAuditLogPartitions() error {
 			}
 		}
 
-		// Create partitioned table
 		createTableSQL := `
 			CREATE TABLE IF NOT EXISTS audit_log (
 				id          BIGSERIAL,
@@ -247,7 +235,6 @@ func (pm *PartitionManager) createAuditLogPartition(month time.Time) error {
 
 	partitionName := fmt.Sprintf("audit_log_%d_%02d", month.Year(), month.Month())
 
-	// Check if partition already exists
 	var exists bool
 	err := pm.db.Raw("SELECT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = ?)", partitionName).Scan(&exists).Error
 	if err != nil {
@@ -258,7 +245,6 @@ func (pm *PartitionManager) createAuditLogPartition(month time.Time) error {
 		return nil
 	}
 
-	// Create partition
 	createPartitionSQL := fmt.Sprintf(`
 		CREATE TABLE %s PARTITION OF audit_log
 		FOR VALUES FROM ('%s') TO ('%s')
@@ -268,7 +254,6 @@ func (pm *PartitionManager) createAuditLogPartition(month time.Time) error {
 		return fmt.Errorf("failed to create partition %s: %w", partitionName, err)
 	}
 
-	// Create indexes
 	indexSQL := []string{
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s_entity_idx ON %s(entity_type, entity_id)", partitionName, partitionName),
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s_user_idx ON %s(username)", partitionName, partitionName),
@@ -345,7 +330,6 @@ func (pm *PartitionManager) CleanupOldPartitions(retentionMonths int) error {
 		Int("retention_months", retentionMonths).
 		Msg("Cleaning up old partitions")
 
-	// Find and drop old download_events partitions
 	var downloadPartitions []string
 	if err := pm.db.Raw(`
 		SELECT tablename FROM pg_tables
@@ -368,7 +352,6 @@ func (pm *PartitionManager) CleanupOldPartitions(retentionMonths int) error {
 		}
 	}
 
-	// Find and drop old audit_log partitions
 	var auditPartitions []string
 	if err := pm.db.Raw(`
 		SELECT tablename FROM pg_tables
@@ -400,17 +383,14 @@ func (pm *PartitionManager) GetPartitionInfo() (map[string]interface{}, error) {
 
 	info := make(map[string]interface{})
 
-	// Count download_events partitions
 	var downloadCount int64
 	pm.db.Raw("SELECT COUNT(*) FROM pg_tables WHERE tablename LIKE 'download_events_%'").Scan(&downloadCount)
 	info["download_events_partitions"] = downloadCount
 
-	// Count audit_log partitions
 	var auditCount int64
 	pm.db.Raw("SELECT COUNT(*) FROM pg_tables WHERE tablename LIKE 'audit_log_%'").Scan(&auditCount)
 	info["audit_log_partitions"] = auditCount
 
-	// Get partition sizes
 	type PartitionSize struct {
 		TableName string
 		SizeMB    float64

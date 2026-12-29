@@ -34,7 +34,6 @@ func New(cfg Config) (*Store, error) {
 		cfg.Path = "./metadata"
 	}
 
-	// Create directory if it doesn't exist
 	if err := os.MkdirAll(cfg.Path, 0750); err != nil {
 		return nil, fmt.Errorf("failed to create metadata directory: %w", err)
 	}
@@ -53,13 +52,11 @@ func (s *Store) SavePackage(ctx context.Context, pkg *metadata.Package) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Create registry directory
 	regDir := filepath.Join(s.basePath, pkg.Registry)
 	if err := os.MkdirAll(regDir, 0750); err != nil {
 		return err
 	}
 
-	// Save to file
 	filename := filepath.Join(regDir, fmt.Sprintf("%s-%s.json", pkg.Name, pkg.Version))
 	data, err := json.MarshalIndent(pkg, "", "  ")
 	if err != nil {
@@ -121,7 +118,6 @@ func (s *Store) ListPackages(ctx context.Context, opts *metadata.ListOptions) ([
 
 	var packages []*metadata.Package
 
-	// Walk through all files
 	err := walkJSON(s.basePath, false, func(root *os.Root, name string) error {
 		data, err := root.ReadFile(name)
 		if err != nil {
@@ -141,7 +137,6 @@ func (s *Store) ListPackages(ctx context.Context, opts *metadata.ListOptions) ([
 		return nil, err
 	}
 
-	// Apply pagination if options provided
 	if opts != nil {
 		if opts.Offset >= len(packages) {
 			return []*metadata.Package{}, nil
@@ -243,13 +238,11 @@ func (s *Store) SaveScanResult(ctx context.Context, result *metadata.ScanResult)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Create scans directory
 	scanDir := filepath.Join(s.basePath, "scans", result.Registry, result.PackageName)
 	if err := os.MkdirAll(scanDir, 0750); err != nil {
 		return err
 	}
 
-	// Save to file with timestamp
 	timestamp := time.Now().Unix()
 	filename := filepath.Join(scanDir, fmt.Sprintf("%s-%d.json", result.PackageVersion, timestamp))
 	data, err := json.MarshalIndent(result, "", "  ")
@@ -265,17 +258,14 @@ func (s *Store) UpdateDownloadCount(ctx context.Context, registry, name, version
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Load package
 	pkg, err := s.GetPackage(ctx, registry, name, version)
 	if err != nil || pkg == nil {
 		return err
 	}
 
-	// Increment counter
 	pkg.DownloadCount++
 	pkg.LastAccessed = time.Now()
 
-	// Save back
 	return s.SavePackage(ctx, pkg)
 }
 
@@ -289,7 +279,6 @@ func (s *Store) GetStats(ctx context.Context, registry string) (*metadata.Stats,
 		LastUpdated: time.Now(),
 	}
 
-	// Walk through files and calculate stats
 	err := walkJSON(s.basePath, false, func(root *os.Root, name string) error {
 		data, err := root.ReadFile(name)
 		if err != nil {
@@ -301,7 +290,6 @@ func (s *Store) GetStats(ctx context.Context, registry string) (*metadata.Stats,
 			return nil
 		}
 
-		// Filter by registry if specified
 		if registry != "" && pkg.Registry != registry {
 			return nil
 		}
@@ -341,7 +329,6 @@ func (s *Store) GetScanResult(ctx context.Context, registry, name, version strin
 		return nil, nil
 	}
 
-	// Get the latest file
 	latestFile := matches[len(matches)-1]
 	data, err := os.ReadFile(latestFile) // #nosec G304 -- Path from glob match on internal structure
 	if err != nil {
@@ -383,7 +370,6 @@ func (s *Store) Count(ctx context.Context) (int, error) {
 
 // Health checks if the store is healthy
 func (s *Store) Health(ctx context.Context) error {
-	// Check if directory is accessible
 	_, err := os.Stat(s.basePath)
 	return err
 }
@@ -393,13 +379,11 @@ func (s *Store) SaveCVEBypass(ctx context.Context, bypass *metadata.CVEBypass) e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// Create bypasses directory
 	bypassesDir := filepath.Join(s.basePath, "bypasses")
 	if err := os.MkdirAll(bypassesDir, 0750); err != nil {
 		return err
 	}
 
-	// Save to file
 	filename := filepath.Join(bypassesDir, fmt.Sprintf("%s.json", bypass.ID))
 	data, err := json.MarshalIndent(bypass, "", "  ")
 	if err != nil {
@@ -418,7 +402,6 @@ func (s *Store) GetActiveCVEBypasses(ctx context.Context) ([]*metadata.CVEBypass
 	var bypasses []*metadata.CVEBypass
 	now := time.Now()
 
-	// Read all bypass files
 	err := walkJSON(bypassesDir, true, func(root *os.Root, name string) error {
 		data, err := root.ReadFile(name)
 		if err != nil {
@@ -431,7 +414,6 @@ func (s *Store) GetActiveCVEBypasses(ctx context.Context) ([]*metadata.CVEBypass
 			return nil
 		}
 
-		// Only include active and non-expired bypasses
 		if bypass.Active && bypass.ExpiresAt.After(now) {
 			bypasses = append(bypasses, &bypass)
 		}
@@ -455,7 +437,6 @@ func (s *Store) ListCVEBypasses(ctx context.Context, opts *metadata.BypassListOp
 	var bypasses []*metadata.CVEBypass
 	now := time.Now()
 
-	// Read all bypass files
 	err := walkJSON(bypassesDir, true, func(root *os.Root, name string) error {
 		data, err := root.ReadFile(name)
 		if err != nil {
@@ -468,7 +449,6 @@ func (s *Store) ListCVEBypasses(ctx context.Context, opts *metadata.BypassListOp
 			return nil
 		}
 
-		// Apply filters if options provided
 		if opts != nil {
 			if opts.Type != "" && bypass.Type != opts.Type {
 				return nil
@@ -492,7 +472,6 @@ func (s *Store) ListCVEBypasses(ctx context.Context, opts *metadata.BypassListOp
 		return nil, err
 	}
 
-	// Apply limit and offset if specified
 	if opts != nil {
 		if opts.Offset > 0 && opts.Offset < len(bypasses) {
 			bypasses = bypasses[opts.Offset:]
@@ -534,7 +513,6 @@ func (s *Store) CleanupExpiredBypasses(ctx context.Context) (int, error) {
 	count := 0
 	now := time.Now()
 
-	// Read all bypass files
 	err := walkJSON(bypassesDir, true, func(root *os.Root, name string) error {
 		data, err := root.ReadFile(name)
 		if err != nil {
@@ -547,7 +525,6 @@ func (s *Store) CleanupExpiredBypasses(ctx context.Context) (int, error) {
 			return nil
 		}
 
-		// Delete if expired
 		if bypass.ExpiresAt.Before(now) {
 			if err := root.Remove(name); err != nil {
 				log.Warn().Err(err).Str("file", name).Msg("Failed to delete expired bypass")
@@ -569,7 +546,6 @@ func (s *Store) CleanupExpiredBypasses(ctx context.Context) (int, error) {
 // GetTimeSeriesStats returns time-series download statistics
 // File-based store doesn't support time-series statistics
 func (s *Store) GetTimeSeriesStats(ctx context.Context, period string, registry string) (*metadata.TimeSeriesStats, error) {
-	// Return empty time-series data for file-based store
 	return &metadata.TimeSeriesStats{
 		Period:     period,
 		Registry:   registry,
@@ -580,13 +556,11 @@ func (s *Store) GetTimeSeriesStats(ctx context.Context, period string, registry 
 // AggregateDownloadData aggregates download data
 // File-based store doesn't support aggregation
 func (s *Store) AggregateDownloadData(ctx context.Context) error {
-	// No-op for file-based store
 	return nil
 }
 
 // Close closes the store
 func (s *Store) Close() error {
-	// Nothing to close for file-based store
 	return nil
 }
 

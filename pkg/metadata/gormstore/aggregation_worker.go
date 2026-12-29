@@ -55,7 +55,6 @@ func (w *AggregationWorker) StartAsync() {
 func (w *AggregationWorker) Start() {
 	log.Info().Msg("Starting aggregation worker")
 
-	// Run immediately on start
 	if err := w.AggregateHourly(); err != nil {
 		log.Error().Err(err).Msg("Failed to run initial hourly aggregation")
 	}
@@ -67,7 +66,6 @@ func (w *AggregationWorker) Start() {
 				log.Error().Err(err).Msg("Failed to aggregate hourly stats")
 			}
 
-			// Check if it's time for daily aggregation (run at midnight)
 			now := time.Now()
 			if now.Hour() == 0 {
 				if err := w.AggregateDaily(); err != nil {
@@ -94,10 +92,9 @@ func (w *AggregationWorker) AggregateHourly() error {
 	startTime := time.Now()
 	log.Debug().Msg("Starting hourly aggregation")
 
-	// Get dialect name
 	dialectName := w.db.Name()
 
-	// Calculate cutoff time (aggregate events older than 5 minutes to avoid partial data)
+	// Only events older than 5 minutes, to skip partial data.
 	cutoff := w.clock().Add(-5 * time.Minute).Truncate(time.Hour)
 
 	return w.db.Transaction(func(tx *gorm.DB) error {
@@ -105,7 +102,6 @@ func (w *AggregationWorker) AggregateHourly() error {
 
 		switch dialectName {
 		case "postgres":
-			// PostgreSQL: Use date_trunc for time bucketing
 			aggregateSQL = `
 				INSERT INTO download_stats_hourly (registry_id, package_id, time_bucket, download_count, unique_ips, auth_downloads, created_at, updated_at)
 				SELECT
@@ -129,7 +125,6 @@ func (w *AggregationWorker) AggregateHourly() error {
 			`
 
 		case "mysql":
-			// MySQL: Use DATE_FORMAT for time bucketing
 			aggregateSQL = `
 				INSERT INTO download_stats_hourly (registry_id, package_id, time_bucket, download_count, unique_ips, auth_downloads, created_at, updated_at)
 				SELECT
@@ -177,18 +172,12 @@ func (w *AggregationWorker) AggregateHourly() error {
 			`
 		}
 
-		// Execute aggregation
 		if err := tx.Exec(aggregateSQL, cutoff).Error; err != nil {
 			return err
 		}
 
-		// Delete aggregated events in the SAME transaction using the SAME cutoff
-		// that drove the aggregation. This guarantees an event is counted exactly
-		// once: prior to this commit it lives in download_events; after this commit
-		// it's reflected only in download_stats_hourly. Any later run sees only
-		// fresh events (downloaded_at >= cutoff at write time) and cannot
-		// double-count rows that were already aggregated.
-		// Trade-off: raw events older than `cutoff` are not retained for debugging.
+		// Delete the aggregated events in the same transaction and with the same cutoff, so that each
+		// download is counted exactly once. Raw events older than cutoff are not kept.
 		deleteResult := tx.Exec("DELETE FROM download_events WHERE downloaded_at < ?", cutoff)
 		if deleteResult.Error != nil {
 			return deleteResult.Error
@@ -402,7 +391,6 @@ func (w *AggregationWorker) AggregateDaily() error {
 func (w *AggregationWorker) UpdatePackageAccessCounts() error {
 	log.Debug().Msg("Updating package access counts")
 
-	// Update from download_stats_hourly (sum all-time downloads per package)
 	updateSQL := `
 		UPDATE packages p
 		SET access_count = COALESCE((

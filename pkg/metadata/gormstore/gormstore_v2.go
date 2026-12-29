@@ -34,7 +34,6 @@ func NewV2(cfg Config) (*GORMStoreV2, error) {
 		return nil, err
 	}
 
-	// Configure GORM logger
 	var gormLogger logger.Interface
 	switch cfg.LogLevel {
 	case "silent":
@@ -49,7 +48,6 @@ func NewV2(cfg Config) (*GORMStoreV2, error) {
 		gormLogger = logger.Default.LogMode(logger.Warn)
 	}
 
-	// Initialize database connection
 	var dialector gorm.Dialector
 	switch cfg.Driver {
 	case "sqlite":
@@ -75,7 +73,6 @@ func NewV2(cfg Config) (*GORMStoreV2, error) {
 		return nil, errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to connect to database")
 	}
 
-	// Configure connection pool
 	sqlDB, err := db.DB()
 	if err != nil {
 		return nil, errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to get sql.DB")
@@ -85,7 +82,6 @@ func NewV2(cfg Config) (*GORMStoreV2, error) {
 	sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
 	sqlDB.SetConnMaxLifetime(cfg.ConnMaxLifetime)
 
-	// Auto-migrate schema
 	if err := db.AutoMigrate(GetAllModels()...); err != nil {
 		return nil, errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to migrate database")
 	}
@@ -95,7 +91,6 @@ func NewV2(cfg Config) (*GORMStoreV2, error) {
 		registryCache: make(map[string]int32),
 	}
 
-	// Initialize partition manager (PostgreSQL only)
 	if cfg.Driver == "postgres" || cfg.Driver == "postgresql" {
 		store.partitionManager = NewPartitionManager(db)
 		if err := store.partitionManager.EnsurePartitions(); err != nil {
@@ -113,12 +108,10 @@ func NewV2(cfg Config) (*GORMStoreV2, error) {
 		log.Warn().Err(err).Str("table", legacyDownloadEventsTable).Msg("Failed to drop empty legacy table")
 	}
 
-	// Load registry cache
 	if err := store.loadRegistryCache(); err != nil {
 		return nil, err
 	}
 
-	// Seed default registries if empty
 	if store.registryCacheLen() == 0 {
 		if err := store.seedDefaultRegistries(); err != nil {
 			return nil, err
@@ -132,12 +125,10 @@ func NewV2(cfg Config) (*GORMStoreV2, error) {
 		log.Info().Int("days", days).Msg("Backfilled stats snapshots")
 	}
 
-	// Start aggregation worker (skip for in-memory databases used in tests)
 	if !strings.Contains(cfg.DSN, ":memory:") {
 		store.aggregationWorker = NewAggregationWorker(db)
 		store.aggregationWorker.StartAsync()
 	} else {
-		// For tests: create worker but don't start it
 		store.aggregationWorker = NewAggregationWorker(db)
 	}
 
@@ -195,7 +186,6 @@ func (s *GORMStoreV2) seedDefaultRegistries() error {
 
 // getRegistryID returns the registry ID from cache or database
 func (s *GORMStoreV2) getRegistryID(name string) (int32, error) {
-	// Fast path: read lock for cache hit
 	s.registryCacheMu.RLock()
 	if id, ok := s.registryCache[name]; ok {
 		s.registryCacheMu.RUnlock()
@@ -203,7 +193,6 @@ func (s *GORMStoreV2) getRegistryID(name string) (int32, error) {
 	}
 	s.registryCacheMu.RUnlock()
 
-	// Not in cache, try to load from database
 	var reg RegistryModel
 	if err := s.db.Select("id").Where("name = ?", name).First(&reg).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -212,9 +201,7 @@ func (s *GORMStoreV2) getRegistryID(name string) (int32, error) {
 		return 0, errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to query registry")
 	}
 
-	// Promote to write lock to populate cache
 	s.registryCacheMu.Lock()
-	// Re-check: another goroutine may have populated between RUnlock and Lock
 	if existing, ok := s.registryCache[name]; ok {
 		s.registryCacheMu.Unlock()
 		return existing, nil
@@ -242,7 +229,6 @@ func (s *GORMStoreV2) SavePackage(ctx context.Context, pkg *metadata.Package) er
 	}
 
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Convert to model
 		model := &PackageModel{
 			RegistryID:     registryID,
 			Name:           pkg.Name,
@@ -260,10 +246,8 @@ func (s *GORMStoreV2) SavePackage(ctx context.Context, pkg *metadata.Package) er
 			AuthProvider:   pkg.AuthProvider,
 		}
 
-		// Upsert package: first try to update, if no rows affected then create.
-		// IMPORTANT: use map[string]interface{} so that zero values
-		// (e.g. RequiresAuth=false, Size=0) are written explicitly. With Updates(struct)
-		// GORM silently skips zero fields, which leaves stale security-relevant flags.
+		// Update first, create if no row matched. Use a map so that zero values such as RequiresAuth=false
+		// are written: Updates(struct) skips them and leaves stale security flags.
 		updateFields := map[string]interface{}{
 			"registry_id":     registryID,
 			"name":            pkg.Name,
@@ -289,15 +273,8 @@ func (s *GORMStoreV2) SavePackage(ctx context.Context, pkg *metadata.Package) er
 			return errors.Wrap(result.Error, errors.ErrCodeStorageFailure, "failed to update package")
 		}
 
-		// If no rows were updated, create new record.
-		// RowsAffected == 0 here means no LIVE row matches the key, because
-		// GORM's default scope appends `deleted_at IS NULL` to the UPDATE.
-		// The only possible match is a soft-deleted row (e.g. after TTL/evict
-		// called DeletePackage). That retained row still holds the same
-		// `storage_key`, which has a UNIQUE index, so a plain Create would
-		// collide (UNIQUE constraint failed: packages.storage_key) and the
-		// re-fetch would permanently 502. Hard-delete any such stale row
-		// before creating.
+		// RowsAffected 0 means no live row. A soft-deleted row can still hold the unique storage_key and
+		// would fail the Create, so hard-delete it first.
 		if result.RowsAffected == 0 {
 			if err := tx.Unscoped().
 				Where("registry_id = ? AND name = ? AND version = ?", registryID, pkg.Name, pkg.Version).
@@ -318,9 +295,7 @@ func (s *GORMStoreV2) SavePackage(ctx context.Context, pkg *metadata.Package) er
 			}
 		}
 
-		// Save metadata if present
 		if len(pkg.Metadata) > 0 {
-			// Convert map[string]string to map[string]interface{} for JSONB
 			metadataMap := make(map[string]interface{}, len(pkg.Metadata))
 			for k, v := range pkg.Metadata {
 				metadataMap[k] = v
@@ -331,7 +306,6 @@ func (s *GORMStoreV2) SavePackage(ctx context.Context, pkg *metadata.Package) er
 				RawMetadata: JSONBField(metadataMap),
 			}
 
-			// Extract common fields from map[string]string
 			if author, ok := pkg.Metadata["author"]; ok {
 				metadata.Author = author
 			}
@@ -402,15 +376,12 @@ func (s *GORMStoreV2) modelToPackage(model *PackageModel, registryName string) *
 		AuthProvider:    model.AuthProvider,
 	}
 
-	// Add metadata if present
 	if model.Metadata != nil {
 		pkg.Metadata = make(map[string]string)
 		for k, v := range model.Metadata.RawMetadata {
-			// Convert interface{} values to strings
 			if str, ok := v.(string); ok {
 				pkg.Metadata[k] = str
 			} else {
-				// For non-string values, convert to string representation
 				pkg.Metadata[k] = fmt.Sprintf("%v", v)
 			}
 		}
@@ -449,7 +420,6 @@ func (s *GORMStoreV2) ListPackages(ctx context.Context, opts *metadata.ListOptio
 
 	query := s.db.WithContext(ctx).Model(&PackageModel{})
 
-	// Apply filters
 	if opts.Registry != "" {
 		registryID, err := s.getRegistryID(opts.Registry)
 		if err != nil {
@@ -478,7 +448,6 @@ func (s *GORMStoreV2) ListPackages(ctx context.Context, opts *metadata.ListOptio
 		query = query.Where("size <= ?", opts.MaxSize)
 	}
 
-	// Apply pagination
 	if opts.Limit > 0 {
 		query = query.Limit(opts.Limit)
 	}
@@ -486,7 +455,6 @@ func (s *GORMStoreV2) ListPackages(ctx context.Context, opts *metadata.ListOptio
 		query = query.Offset(opts.Offset)
 	}
 
-	// Order by
 	if opts.SortBy != "" {
 		order := opts.SortBy
 		if opts.SortDesc {
@@ -510,7 +478,6 @@ func (s *GORMStoreV2) ListPackages(ctx context.Context, opts *metadata.ListOptio
 // modelsToPackages converts rows to metadata packages, resolving registry names once.
 func (s *GORMStoreV2) modelsToPackages(models []PackageModel) []*metadata.Package {
 	packages := make([]*metadata.Package, len(models))
-	// Snapshot id->name mapping under read lock once to avoid repeated locking
 	s.registryCacheMu.RLock()
 	idToName := make(map[int32]string, len(s.registryCache))
 	for name, id := range s.registryCache {
@@ -571,14 +538,12 @@ func (s *GORMStoreV2) UpdateDownloadCount(ctx context.Context, registry, name, v
 	}
 
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Find package
 		var pkg PackageModel
 		if err := tx.Where("registry_id = ? AND name = ? AND version = ?", registryID, name, version).
 			First(&pkg).Error; err != nil {
 			return errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to find package")
 		}
 
-		// Update access count and last accessed
 		if err := tx.Model(&pkg).Updates(map[string]interface{}{
 			"access_count":  gorm.Expr("access_count + 1"),
 			"last_accessed": time.Now(),
@@ -586,7 +551,6 @@ func (s *GORMStoreV2) UpdateDownloadCount(ctx context.Context, registry, name, v
 			return errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to update download count")
 		}
 
-		// Record download event
 		event := &DownloadEventModel{
 			PackageID:    pkg.ID,
 			RegistryID:   registryID,
@@ -626,7 +590,6 @@ func (s *GORMStoreV2) GetStats(ctx context.Context, registry string) (*metadata.
 	cond, condArgs := notGoMetadataName()
 	query = query.Where(cond, condArgs...)
 
-	// Filter by registry if specified
 	if registry != "" {
 		registryID, err := s.getRegistryID(registry)
 		if err != nil {
@@ -635,12 +598,10 @@ func (s *GORMStoreV2) GetStats(ctx context.Context, registry string) (*metadata.
 		query = query.Where("registry_id = ?", registryID)
 	}
 
-	// Total packages
 	if err := query.Count(&stats.TotalPackages).Error; err != nil {
 		return nil, errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to count packages")
 	}
 
-	// Total size, downloads, scanned, vulnerable, and severity breakdown
 	var result struct {
 		TotalSize               int64
 		TotalDownloads          int64
@@ -703,7 +664,6 @@ func (s *GORMStoreV2) Health(ctx context.Context) error {
 
 // Close closes the database connection
 func (s *GORMStoreV2) Close() error {
-	// Stop aggregation worker
 	if s.aggregationWorker != nil {
 		s.aggregationWorker.Stop()
 	}
@@ -845,12 +805,10 @@ func (s *GORMStoreV2) AggregateDownloadData(ctx context.Context) error {
 		return errors.New(errors.ErrCodeStorageFailure, "aggregation worker not initialized")
 	}
 
-	// Run hourly aggregation
 	if err := s.aggregationWorker.AggregateHourly(); err != nil {
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to aggregate hourly data")
 	}
 
-	// Run daily aggregation
 	if err := s.aggregationWorker.AggregateDaily(); err != nil {
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to aggregate daily data")
 	}
@@ -860,7 +818,6 @@ func (s *GORMStoreV2) AggregateDownloadData(ctx context.Context) error {
 
 // SaveScanResult saves a security scan result
 func (s *GORMStoreV2) SaveScanResult(ctx context.Context, result *metadata.ScanResult) error {
-	// Get package by registry, name, version
 	registryID, err := s.getRegistryID(result.Registry)
 	if err != nil {
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "registry not found")
@@ -876,7 +833,6 @@ func (s *GORMStoreV2) SaveScanResult(ctx context.Context, result *metadata.ScanR
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to find package")
 	}
 
-	// Count vulnerabilities by severity
 	var criticalCount, highCount, mediumCount, lowCount int
 	for _, vuln := range result.Vulnerabilities {
 		severity := metadata.NormalizeSeverity(vuln.Severity)
@@ -892,17 +848,14 @@ func (s *GORMStoreV2) SaveScanResult(ctx context.Context, result *metadata.ScanR
 		}
 	}
 
-	// Prepare Details field - merge scanner details with vulnerabilities
 	details := make(map[string]interface{})
 	if result.Details != nil {
 		for k, v := range result.Details {
 			details[k] = v
 		}
 	}
-	// Store vulnerabilities array for later retrieval
 	details["vulnerabilities"] = result.Vulnerabilities
 
-	// Create scan result model
 	scanModel := &ScanResultModel{
 		PackageID:     pkg.ID,
 		Scanner:       result.Scanner,
@@ -921,7 +874,6 @@ func (s *GORMStoreV2) SaveScanResult(ctx context.Context, result *metadata.ScanR
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to save scan result")
 	}
 
-	// Update package security fields
 	highestSeverity := "none"
 	if criticalCount > 0 {
 		highestSeverity = "critical"
@@ -956,7 +908,6 @@ func (s *GORMStoreV2) SaveScanResult(ctx context.Context, result *metadata.ScanR
 
 // GetScanResult retrieves the latest security scan result for a package
 func (s *GORMStoreV2) GetScanResult(ctx context.Context, registry, name, version string) (*metadata.ScanResult, error) {
-	// Get package by registry, name, version
 	registryID, err := s.getRegistryID(registry)
 	if err != nil {
 		return nil, errors.Wrap(err, errors.ErrCodeStorageFailure, "registry not found")
@@ -972,7 +923,6 @@ func (s *GORMStoreV2) GetScanResult(ctx context.Context, registry, name, version
 		return nil, errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to find package")
 	}
 
-	// Get latest scan result for this package
 	var scanModel ScanResultModel
 	if err := s.db.WithContext(ctx).
 		Where("package_id = ?", pkg.ID).
@@ -986,7 +936,6 @@ func (s *GORMStoreV2) GetScanResult(ctx context.Context, registry, name, version
 
 	vulnerabilities := vulnerabilitiesFromDetails(scanModel.Details)
 
-	// Convert to metadata.ScanResult
 	result := &metadata.ScanResult{
 		ID:                 fmt.Sprintf("%d", scanModel.ID),
 		Registry:           registry,
@@ -1005,7 +954,6 @@ func (s *GORMStoreV2) GetScanResult(ctx context.Context, registry, name, version
 
 // SaveCVEBypass saves a CVE bypass
 func (s *GORMStoreV2) SaveCVEBypass(ctx context.Context, bypass *metadata.CVEBypass) error {
-	// Convert metadata.CVEBypass to CVEBypassModel
 	model := &CVEBypassModel{
 		Type:           string(bypass.Type),
 		Target:         bypass.Target,
@@ -1016,7 +964,6 @@ func (s *GORMStoreV2) SaveCVEBypass(ctx context.Context, bypass *metadata.CVEByp
 		Active:         bypass.Active,
 	}
 
-	// If ID is provided, try to update existing bypass
 	if bypass.ID != "" {
 		id, err := strconv.ParseInt(bypass.ID, 10, 64)
 		if err == nil {
@@ -1024,12 +971,10 @@ func (s *GORMStoreV2) SaveCVEBypass(ctx context.Context, bypass *metadata.CVEByp
 		}
 	}
 
-	// Create new bypass
 	if err := s.db.WithContext(ctx).Create(model).Error; err != nil {
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to create CVE bypass")
 	}
 
-	// Update the ID in the passed bypass
 	bypass.ID = fmt.Sprintf("%d", model.ID)
 	bypass.CreatedAt = model.CreatedAt
 
@@ -1076,7 +1021,6 @@ func (s *GORMStoreV2) GetActiveCVEBypasses(ctx context.Context) ([]*metadata.CVE
 		return nil, errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to retrieve active CVE bypasses")
 	}
 
-	// Convert models to metadata.CVEBypass
 	bypasses := make([]*metadata.CVEBypass, len(models))
 	for i, model := range models {
 		bypasses[i] = &metadata.CVEBypass{
@@ -1099,24 +1043,19 @@ func (s *GORMStoreV2) GetActiveCVEBypasses(ctx context.Context) ([]*metadata.CVE
 func (s *GORMStoreV2) ListCVEBypasses(ctx context.Context, opts *metadata.BypassListOptions) ([]*metadata.CVEBypass, error) {
 	query := s.db.WithContext(ctx).Model(&CVEBypassModel{})
 
-	// Apply filters if options provided
 	if opts != nil {
-		// Filter by type
 		if opts.Type != "" {
 			query = query.Where("type = ?", string(opts.Type))
 		}
 
-		// Filter by active status
 		if opts.ActiveOnly {
 			query = query.Where("active = ?", true)
 		}
 
-		// Filter expired/non-expired
 		if !opts.IncludeExpired {
 			query = query.Where("expires_at > ?", time.Now())
 		}
 
-		// Pagination
 		if opts.Limit > 0 {
 			query = query.Limit(opts.Limit)
 		}
@@ -1133,7 +1072,6 @@ func (s *GORMStoreV2) ListCVEBypasses(ctx context.Context, opts *metadata.Bypass
 		return nil, errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to list CVE bypasses")
 	}
 
-	// Convert models to metadata.CVEBypass
 	bypasses := make([]*metadata.CVEBypass, len(models))
 	for i, model := range models {
 		bypasses[i] = &metadata.CVEBypass{
@@ -1154,13 +1092,11 @@ func (s *GORMStoreV2) ListCVEBypasses(ctx context.Context, opts *metadata.Bypass
 
 // DeleteCVEBypass deletes a CVE bypass by ID (soft delete)
 func (s *GORMStoreV2) DeleteCVEBypass(ctx context.Context, id string) error {
-	// Parse ID
 	bypassID, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
 		return errors.New(errors.ErrCodeBadRequest, "invalid bypass ID")
 	}
 
-	// Soft delete the bypass
 	result := s.db.WithContext(ctx).Delete(&CVEBypassModel{}, bypassID)
 	if result.Error != nil {
 		return errors.Wrap(result.Error, errors.ErrCodeStorageFailure, "failed to delete CVE bypass")
@@ -1177,7 +1113,6 @@ func (s *GORMStoreV2) DeleteCVEBypass(ctx context.Context, id string) error {
 func (s *GORMStoreV2) CleanupExpiredBypasses(ctx context.Context) (int, error) {
 	now := time.Now()
 
-	// Hard delete expired bypasses (bypass soft delete with Unscoped)
 	result := s.db.WithContext(ctx).
 		Unscoped().
 		Where("expires_at <= ?", now).

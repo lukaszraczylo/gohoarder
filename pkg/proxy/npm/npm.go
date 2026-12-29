@@ -105,14 +105,9 @@ func (h *Handler) handleMetadata(ctx context.Context, w http.ResponseWriter, r *
 	url := h.upstream + path
 	packageName := extractPackageName(path)
 
-	// A metadata request is either the packument (/npm/<name>) or a single
-	// version document (/npm/<name>/<version>). Both carry the package name, so
-	// caching both under "metadata" collides: the first one stored wins and the
-	// other gets served the wrong document — a version document has no
-	// "versions" or "dist-tags", so the next reader hit "cannot read properties
-	// of undefined". The version segment (when present) is the cache version, so
-	// the two documents never collide, and the version document stays distinct
-	// from the tarball (same version, different payload).
+	// The packument (/npm/<name>) and a version document (/npm/<name>/<version>) are different documents
+	// under one package name. The version segment is the cache version so that neither is served as the
+	// other.
 	cacheVersion := "metadata"
 	if v := versionFromMetadataPath(path, packageName); v != "" {
 		cacheVersion = "metadata/" + v

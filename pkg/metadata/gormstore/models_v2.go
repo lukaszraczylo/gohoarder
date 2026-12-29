@@ -16,8 +16,7 @@ type BaseModel struct {
 	DeletedAt gorm.DeletedAt `gorm:"index"` // Soft delete support (auto-generated index name per table)
 }
 
-// RegistryModel represents package registries (normalized)
-// This eliminates repetition of "npm", "pypi", "go" across millions of rows
+// RegistryModel is a package registry, stored once and referenced by id.
 type RegistryModel struct {
 	BaseModel
 	Name          string `gorm:"uniqueIndex:idx_registry_name;not null;size:50"` // npm, pypi, go
@@ -35,14 +34,12 @@ func (RegistryModel) TableName() string {
 // PackageModel represents the core package data (optimized)
 type PackageModel struct {
 
-	// Cache management
 	CachedAt      time.Time             `gorm:"not null;index:idx_package_cached_at"`
 	LastAccessed  time.Time             `gorm:"not null;index:idx_package_last_accessed"` // For LRU eviction
 	ExpiresAt     *time.Time            `gorm:"index:idx_package_expires_at"`             // For cache invalidation
 	LastScannedAt *time.Time            `gorm:"index:idx_package_last_scanned"`
 	Metadata      *PackageMetadataModel `gorm:"foreignKey:PackageID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE"`
 
-	// Relationships
 	Registry RegistryModel `gorm:"foreignKey:RegistryID;constraint:OnUpdate:CASCADE,OnDelete:RESTRICT"`
 
 	BaseModel
@@ -52,7 +49,6 @@ type PackageModel struct {
 	// ReleaseVersion is the version shown to users when Version is a cache key (PyPI file names).
 	ReleaseVersion string `gorm:"not null;size:100;default:''"`
 
-	// Storage information
 	StorageKey     string `gorm:"not null;uniqueIndex:idx_package_storage_key;size:512"`
 	ChecksumMD5    string `gorm:"size:32;index:idx_package_md5"`
 	ChecksumSHA256 string `gorm:"size:64;index:idx_package_sha256"`
@@ -75,10 +71,8 @@ type PackageModel struct {
 
 	RegistryID int32 `gorm:"not null;index:idx_package_registry_name_version,priority:1"` // Foreign key to registries
 
-	// Security
 	SecurityScanned bool `gorm:"not null;default:false;index:idx_package_security_scanned"`
 
-	// Authentication
 	RequiresAuth bool `gorm:"not null;default:false;index:idx_package_requires_auth"`
 }
 
@@ -179,7 +173,6 @@ type CVEBypassModel struct {
 	ExpiresAt  time.Time  `gorm:"not null;index:idx_bypass_expires_at"`
 	LastUsedAt *time.Time `gorm:"index:idx_bypass_last_used"`
 
-	// Scope limiting (optional)
 	RegistryID *int32 `gorm:"index:idx_bypass_registry"` // NULL = all registries
 	PackageID  *int64 `gorm:"index:idx_bypass_package"`  // NULL = all packages
 

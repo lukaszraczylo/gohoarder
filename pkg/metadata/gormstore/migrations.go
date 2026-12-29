@@ -44,7 +44,6 @@ func GetMigrations() []*gormigrate.Migration {
 			// invariant (events ⇔ unaggregated) holds from now on.
 			ID: "202604280001",
 			Migrate: func(tx *gorm.DB) error {
-				// Best-effort cleanup. Safe to run repeatedly.
 				cutoff := time.Now().Add(-5 * time.Minute)
 				if err := tx.Exec(
 					"DELETE FROM download_events WHERE downloaded_at < ?",
@@ -162,16 +161,12 @@ func dropEmptyTable(db *gorm.DB, table string) error {
 
 // migrateToV2 creates the complete V2 schema
 func migrateToV2(tx *gorm.DB) error {
-	// Get dialect name for database-specific features
 	dialectName := tx.Name()
 
-	// Step 1: Create all tables using GORM AutoMigrate
-	// This handles cross-database compatibility automatically
 	if err := tx.AutoMigrate(GetAllModels()...); err != nil {
 		return err
 	}
 
-	// Step 2: Seed default registries
 	registries := []RegistryModel{
 		{Name: "npm", DisplayName: "NPM Registry", UpstreamURL: "https://registry.npmjs.org", Enabled: true, ScanByDefault: true},
 		{Name: "pypi", DisplayName: "PyPI", UpstreamURL: "https://pypi.org", Enabled: true, ScanByDefault: true},
@@ -185,7 +180,6 @@ func migrateToV2(tx *gorm.DB) error {
 		}
 	}
 
-	// Step 3: Create database-specific optimizations
 	switch dialectName {
 	case "postgres":
 		if err := createPostgreSQLOptimizations(tx); err != nil {
@@ -203,7 +197,6 @@ func migrateToV2(tx *gorm.DB) error {
 // createPostgreSQLOptimizations adds PostgreSQL-specific features
 func createPostgreSQLOptimizations(tx *gorm.DB) error {
 	optimizations := []string{
-		// Create GIN indexes for JSONB columns
 		`CREATE INDEX IF NOT EXISTS idx_package_metadata_keywords_gin
 		 ON package_metadata USING GIN(keywords)`,
 
@@ -213,7 +206,6 @@ func createPostgreSQLOptimizations(tx *gorm.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_vulnerabilities_references_gin
 		 ON vulnerabilities USING GIN(references)`,
 
-		// Create partial indexes (only non-deleted records)
 		`CREATE INDEX IF NOT EXISTS idx_packages_active
 		 ON packages(registry_id, name, version) WHERE deleted_at IS NULL`,
 
@@ -221,7 +213,6 @@ func createPostgreSQLOptimizations(tx *gorm.DB) error {
 		 ON packages(vulnerability_count, highest_severity)
 		 WHERE vulnerability_count > 0 AND deleted_at IS NULL`,
 
-		// Create view for vulnerable packages
 		`CREATE OR REPLACE VIEW v_vulnerable_packages AS
 		 SELECT
 		   r.name AS registry,
@@ -243,7 +234,6 @@ func createPostgreSQLOptimizations(tx *gorm.DB) error {
 		   END,
 		   p.vulnerability_count DESC`,
 
-		// Create function for automatic partition creation
 		`CREATE OR REPLACE FUNCTION create_next_month_partitions()
 		 RETURNS void AS $$
 		 DECLARE
@@ -284,7 +274,6 @@ func createPostgreSQLOptimizations(tx *gorm.DB) error {
 // createMySQLOptimizations adds MySQL-specific features
 func createMySQLOptimizations(tx *gorm.DB) error {
 	optimizations := []string{
-		// Create view for vulnerable packages
 		`CREATE OR REPLACE VIEW v_vulnerable_packages AS
 		 SELECT
 		   r.name AS registry,
@@ -318,7 +307,6 @@ func createMySQLOptimizations(tx *gorm.DB) error {
 
 // rollbackFromV2 drops all V2 tables (USE WITH CAUTION!)
 func rollbackFromV2(tx *gorm.DB) error {
-	// Drop in reverse order to respect foreign keys
 	tables := []string{
 		"stats_snapshots",
 		"api_keys",
@@ -335,21 +323,17 @@ func rollbackFromV2(tx *gorm.DB) error {
 		"registries",
 	}
 
-	// Drop PostgreSQL-specific objects
 	if tx.Name() == "postgres" {
 		tx.Exec("DROP VIEW IF EXISTS v_vulnerable_packages")
 		tx.Exec("DROP FUNCTION IF EXISTS create_next_month_partitions()")
 	}
 
-	// Drop MySQL-specific objects
 	if tx.Name() == "mysql" {
 		tx.Exec("DROP VIEW IF EXISTS v_vulnerable_packages")
 	}
 
-	// Drop all tables
 	for _, table := range tables {
 		if err := tx.Migrator().DropTable(table); err != nil {
-			// Continue even if table doesn't exist
 			continue
 		}
 	}

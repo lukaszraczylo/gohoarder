@@ -231,12 +231,10 @@ type Vulnerability struct {
 func NormalizeSeverity(severity string) string {
 	normalized := strings.ToUpper(strings.TrimSpace(severity))
 
-	// Map MEDIUM to MODERATE for consistency
 	if normalized == "MEDIUM" {
 		return "MODERATE"
 	}
 
-	// Ensure we only return valid severity levels
 	switch normalized {
 	case "CRITICAL", "HIGH", "MODERATE", "LOW":
 		return normalized

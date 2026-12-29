@@ -111,9 +111,7 @@ theorem canon_adds_one_sep (p : List Tok) : (canon p).count Tok.sl ≤ p.count T
     have := rewriteFirst_adds_one_sep r
     cases t <;> simp [canon, List.count_cons] at * <;> omega
 
-/-- The escape that survives in the name part (`@a%2fb%2fc` gives `@a/b%2fc`) is later rejected:
-Fiber answers 404 to an escaped slash, which `TestNPMScopedNames` and the traversal probe
-(`/npm/@s%2fn%2f..%2f..%2fx` returns 404) exercise. -/
+/-- Only the first escaped slash is rewritten: `@a%2fb%2fc` gives `@a/b%2fc`. -/
 theorem canon_keeps_later_escape :
     canon [Tok.scope, Tok.esc, Tok.other, Tok.esc, Tok.other] =
       [Tok.scope, Tok.sl, Tok.other, Tok.esc, Tok.other] := by decide

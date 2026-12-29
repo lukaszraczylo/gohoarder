@@ -12,7 +12,7 @@ namespace Gohoarder.Cache
 
 /-! ### Expiry: artifacts never expire by age, metadata pages do -/
 
-/-- `pkg/cache/cache.go` `store`: only metadata entries get `now + DefaultTTL`. -/
+/-- `pkg/cache/cache.go` `store`: only metadata entries expire, at `now + metadataTTL`. -/
 def expiryFor (isMeta : Bool) (now ttl : ℤ) : Option ℤ :=
   if isMeta then some (now + ttl) else none
 
@@ -71,7 +71,7 @@ def run (cutoff : ℤ) : World → List Step → World
 
 /-- Check and delete are two steps (`purge`: `stillDue(current)` then `deletePackage`), so a
 request between them is lost: the entry is deleted although `LastAccessed >= cutoff`. This is
-the window `Get` now covers with its retry. -/
+the window that `Get` covers with its retry. -/
 theorem purge_window_deletes_fresh_entry :
     let w := run 10 ⟨0, true, false⟩ [Step.check, Step.touch 20, Step.del]
     w.present = false ∧ 10 ≤ w.last := by

@@ -4,8 +4,8 @@ import Mathlib
 # Access control and upstream fetch guards
 
 Models `pkg/app/app.go` `buildCheckOrigin` / `normalizeOriginHost`, `pkg/app/handlers_admin.go`
-`requireAdmin`, `pkg/auth/auth.go` (`getPermissionsForRole`, `ValidateAPIKey` expiry),
-`pkg/proxy/pypi/pypi.go` (`isAllowedPyPIHost`, the `original_url` guards, `get`), `pkg/network/client.go` (`send`, `newTransport`), `pkg/auth/auth.go` (`ValidateAPIKey` cost), `pkg/app/cors.go` (`apiOriginGuard`), `Dockerfile.frontend`.
+`requireAdmin`, `pkg/auth/auth.go` (`getPermissionsForRole`, `ValidateAPIKey` expiry and cost),
+`pkg/proxy/pypi/pypi.go` (`isAllowedPyPIHost`, the `original_url` guards, `get`), `pkg/network/client.go` (`send`, `newTransport`), `pkg/app/cors.go` (`apiOriginGuard`), `Dockerfile.frontend`.
 Omits: the TLS layer and the HTTP version a hop speaks, bcrypt internals, DNS.
 -/
 
@@ -218,7 +218,7 @@ theorem blocklist_covers_registries :
     blocked "metrics" "" = true := by decide
 
 /-- A prefix that merely starts with a registry name is not blocked, and is not proxied either: the
-`/health` and `/api/` locations are the only ones with a backend. -/
+`/api/`, `/health` and `/ws` locations are the only ones with a backend. -/
 theorem blocklist_is_segment_exact : blocked "npmx" "" = false := by decide
 
 end Gohoarder.Access

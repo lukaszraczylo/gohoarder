@@ -195,7 +195,7 @@ theorem file_name_is_not_release_version :
 
 /-! ### Merge: worst status wins among scanners that ran; a failed scanner leaves no trace -/
 
-/-- ranks: clean 0, pending 1, error 2, vulnerable 3 (`mergeResults`). -/
+/-- ranks: clean 0, pending 1, error 2, vulnerable 3. `mergeResults` never ranks an error. -/
 def mergeRank (xs : List ℕ) : ℕ := xs.foldr max 0
 
 theorem merge_dominates (xs : List ℕ) (x : ℕ) (h : x ∈ xs) : x ≤ mergeRank xs := by
@@ -209,15 +209,15 @@ theorem merge_dominates (xs : List ℕ) (x : ℕ) (h : x ∈ xs) : x ≤ mergeRa
 
 def errorRank : ℕ := 2
 
-/-- Before GH-25 a scanner's error-status result took part in the merge, as the rank `errorRank`. -/
+/-- Without the guard a scanner's error-status result took part in the merge, as the rank `errorRank`. -/
 def oldMerge (xs : List ℕ) : ℕ := mergeRank xs
 
-/-- `scan` after GH-25: a scanner that returns an error-status result failed, like one that returns
+/-- `scan`: a scanner that returns an error-status result failed, like one that returns
 an error. Only results of scanners that ran are merged; with none left every scanner failed. -/
 def newMerge (xs : List ℕ) : ℕ :=
   if (xs.filter (· ≠ errorRank)).isEmpty then errorRank else mergeRank (xs.filter (· ≠ errorRank))
 
-/-- GH-25: one scanner's error result turned a clean package into an error row. -/
+/-- Without the guard one scanner's error result turns a clean package into an error row. -/
 theorem old_error_poisons_clean : oldMerge [0, errorRank] = errorRank := by decide
 
 theorem error_and_clean_reads_clean : newMerge [0, errorRank] = 0 := by decide
@@ -352,7 +352,7 @@ theorem timeout_without_previous_is_miss_rule (failClosed pkgBypass : Bool) (pol
   simp only [servesOnAccess, timeout_keeps_previous]
   cases failClosed <;> cases pkgBypass <;> simp [serves]
 
-/-- `rescan_on_access` off (`RescanAfter` 0) is the old hit path: the stored verdict decides. -/
+/-- `RescanAfter` 0 turns rescan on access off: the stored verdict decides. -/
 theorem off_is_old_hit_path (prev : Option Verdict) (rescan : Option Scan) :
     hitVerdict 0 prev rescan = prev := by
   simp [hitVerdict, rescans]

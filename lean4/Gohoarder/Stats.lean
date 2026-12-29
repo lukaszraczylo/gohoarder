@@ -49,34 +49,34 @@ def retentionDays : ℕ := 7
 /-- Days recomputed by each pass (`rollupDays`). -/
 def rollupDays : ℕ := 6
 
-/-- A pass on day `t` rolls up day `d` (before: only yesterday). -/
+/-- A pass on day `t` rolls up day `d`. -/
 def oldRolls (t d : ℕ) : Prop := d + 1 = t
 def newRolls (t d : ℕ) : Prop := d + 1 ≤ t ∧ t ≤ d + rollupDays
 
 theorem rollup_window_below_retention : rollupDays < retentionDays := by decide
 
 /-- The pass on day `t` deletes hourly rows older than 7 days: hours of day `d` survive it
-whenever `t < d + 7`. The new window ends at `d + 6`, inside that bound. -/
+whenever `t < d + 7`. The window ends at `d + 6`, inside that bound. -/
 theorem new_window_inside_retention (t d : ℕ) (h : newRolls t d) : t < d + retentionDays := by
   unfold newRolls at h; unfold retentionDays rollupDays at *; omega
 
 /-- A day is rolled up if some pass day (hour-0 tick) falls in its window. -/
 def covered (rolls : ℕ → ℕ → Prop) (passes : Set ℕ) (d : ℕ) : Prop := ∃ t ∈ passes, rolls t d
 
-/-- Before: skipping the one pass on day d+1 (restart at midnight) loses day d for good. -/
+/-- With a one-day window, skipping the one pass on day d+1 (restart at midnight) loses day d for good. -/
 theorem old_loses_day_on_one_skip (d : ℕ) :
     ¬ covered oldRolls {t | t ≠ d + 1} d := by
   rintro ⟨t, ht, h⟩
   unfold oldRolls at h
   exact ht h.symm
 
-/-- After: any single surviving pass in the next six days repairs it. -/
+/-- With `rollupDays`, any single surviving pass in the next six days repairs it. -/
 theorem new_repairs_after_skip (d : ℕ) : covered newRolls {t | t ≠ d + 1} d :=
   ⟨d + 2, by simp, by unfold newRolls rollupDays; omega⟩
 
 /-! ### Chart: rollup against hourly rows and events -/
 
-/-- Before: `counts[day] = rollup`. After: the larger of rollup and hourly+events. -/
+/-- The chart takes the larger of the rollup and hourly+events; the unguarded one takes the rollup. -/
 def chartOld (rollup live : ℕ) : ℕ := rollup
 def chartNew (rollup live : ℕ) : ℕ := max rollup live
 
@@ -88,7 +88,7 @@ theorem chartNew_sound (truth rollup live : ℕ) (hr : rollup ≤ truth) (hl : l
 theorem chartNew_never_drops (rollup live : ℕ) : chartOld rollup live ≤ chartNew rollup live :=
   le_max_left _ _
 
-/-- A download aggregated after the rollup ran: the old chart shows 1 of 2. -/
+/-- A download aggregated after the rollup ran: a rollup-only chart shows 1 of 2. -/
 theorem chartOld_drops_late_download : chartOld 1 2 < chartNew 1 2 := by decide
 
 /-! ### SQLite upsert (`aggregation_worker.go`, `sqlite_stats.go`) -/

@@ -9,16 +9,10 @@ import (
 	"github.com/lukaszraczylo/gohoarder/pkg/metadata"
 )
 
-// newAPIKeyTestStore spins up an isolated SQLite store. Each test gets a
-// fresh DSN to avoid the shared-cache cross-test bleeding that the suite
-// uses elsewhere (we want a clean api_keys table).
 func newAPIKeyTestStore(t *testing.T) *GORMStoreV2 {
 	t.Helper()
-	// Use :memory: in the DSN so NewV2 skips the background aggregation
-	// worker (it would otherwise contend on the shared cache and produce
-	// "database table is locked" errors mid-test). MaxOpenConns=1 pins the
-	// connection so the in-memory database survives across statements
-	// (sqlite drops the DB when the only connection closes).
+	// :memory: in the DSN keeps NewV2 from starting the aggregation loop. One connection keeps the
+	// in-memory database alive, because SQLite drops it when the last connection closes.
 	cfg := Config{
 		Driver:          "sqlite",
 		DSN:             "file::memory:?_busy_timeout=5000",
@@ -32,7 +26,6 @@ func newAPIKeyTestStore(t *testing.T) *GORMStoreV2 {
 		t.Fatalf("NewV2: %v", err)
 	}
 	t.Cleanup(func() {
-		// Truncate first so cross-test isolation holds with shared cache.
 		store.db.Exec("DELETE FROM api_keys")
 		_ = store.Close()
 	})
@@ -96,7 +89,6 @@ func TestAPIKey_Upsert(t *testing.T) {
 		t.Fatalf("first SaveAPIKey: %v", err)
 	}
 
-	// Update via Save (revoke).
 	key.Revoked = true
 	key.KeyHash = "hash2"
 	if err := store.SaveAPIKey(ctx, key); err != nil {
@@ -200,7 +192,6 @@ func TestAPIKey_Delete(t *testing.T) {
 	if _, err := store.GetAPIKey(ctx, key.ID); err == nil {
 		t.Errorf("GetAPIKey after delete: want error, got nil")
 	}
-	// Second delete returns not-found.
 	if err := store.DeleteAPIKey(ctx, key.ID); err == nil {
 		t.Errorf("second DeleteAPIKey: want error, got nil")
 	}
@@ -224,7 +215,6 @@ func TestAPIKey_GetMissing_ReturnsNotFound(t *testing.T) {
 	if err == nil {
 		t.Fatalf("want error")
 	}
-	// Sanity: error chain doesn't accidentally surface ErrNotImplemented.
 	if stderrors.Is(err, metadata.ErrNotImplemented) {
 		t.Errorf("got ErrNotImplemented for missing key, expected not-found")
 	}

@@ -15,17 +15,14 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// PostgresV2IntegrationTestSuite embeds the V2 test suite with PostgreSQL container
 type PostgresV2IntegrationTestSuite struct {
 	GORMStoreV2TestSuite
 	container *postgres.PostgresContainer
 }
 
-// SetupSuite runs once before all tests
 func (s *PostgresV2IntegrationTestSuite) SetupSuite() {
 	ctx := context.Background()
 
-	// Start PostgreSQL container
 	container, err := postgres.Run(ctx, "postgres:16-alpine",
 		postgres.WithDatabase("testdb"),
 		postgres.WithUsername("testuser"),
@@ -40,7 +37,6 @@ func (s *PostgresV2IntegrationTestSuite) SetupSuite() {
 	s.container = container
 }
 
-// TearDownSuite runs once after all tests
 func (s *PostgresV2IntegrationTestSuite) TearDownSuite() {
 	if s.container != nil {
 		ctx := context.Background()
@@ -49,15 +45,12 @@ func (s *PostgresV2IntegrationTestSuite) TearDownSuite() {
 	}
 }
 
-// SetupTest runs before each test
 func (s *PostgresV2IntegrationTestSuite) SetupTest() {
 	s.ctx = context.Background()
 
-	// Get connection string from container
 	connStr, err := s.container.ConnectionString(s.ctx)
 	s.Require().NoError(err)
 
-	// Create GORM store with PostgreSQL
 	cfg := Config{
 		Driver:          "postgres",
 		DSN:             connStr + "sslmode=disable",
@@ -72,10 +65,8 @@ func (s *PostgresV2IntegrationTestSuite) SetupTest() {
 	s.Require().NotNil(s.store)
 }
 
-// TearDownTest runs after each test
 func (s *PostgresV2IntegrationTestSuite) TearDownTest() {
 	if s.store != nil {
-		// Clean up all tables for next test
 		tables := []string{
 			"download_events",
 			"download_stats_hourly",
@@ -97,7 +88,6 @@ func (s *PostgresV2IntegrationTestSuite) TearDownTest() {
 	}
 }
 
-// TestPostgresV2IntegrationTestSuite runs the integration test suite with PostgreSQL
 func TestPostgresV2IntegrationTestSuite(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration tests in short mode")
@@ -106,25 +96,20 @@ func TestPostgresV2IntegrationTestSuite(t *testing.T) {
 	suite.Run(t, new(PostgresV2IntegrationTestSuite))
 }
 
-// Test_PostgresV2_SpecificFeatures tests PostgreSQL-specific features
 func (s *PostgresV2IntegrationTestSuite) Test_PostgresV2_SpecificFeatures() {
-	// Test that we're actually using PostgreSQL
 	var version string
 	err := s.store.db.Raw("SELECT version()").Scan(&version).Error
 	s.NoError(err)
 	s.Contains(version, "PostgreSQL")
 }
 
-// Test_PostgresV2_Partitioning tests partition manager
 func (s *PostgresV2IntegrationTestSuite) Test_PostgresV2_Partitioning() {
 	s.NotNil(s.store.partitionManager)
 
-	// Get partition info
 	info, err := s.store.partitionManager.GetPartitionInfo()
 	s.NoError(err)
 	s.NotNil(info)
 
-	// Should have created partitions
 	downloadPartitions := info["download_events_partitions"].(int64)
 	s.Greater(downloadPartitions, int64(0))
 
@@ -132,7 +117,6 @@ func (s *PostgresV2IntegrationTestSuite) Test_PostgresV2_Partitioning() {
 	s.Greater(auditPartitions, int64(0))
 }
 
-// Test_PostgresV2_HighConcurrency tests PostgreSQL's excellent concurrent write support
 func (s *PostgresV2IntegrationTestSuite) Test_PostgresV2_HighConcurrency() {
 	pkg := &metadata.Package{
 		Registry:     "npm",
@@ -146,7 +130,6 @@ func (s *PostgresV2IntegrationTestSuite) Test_PostgresV2_HighConcurrency() {
 	err := s.store.SavePackage(s.ctx, pkg)
 	s.NoError(err)
 
-	// PostgreSQL can handle many concurrent writes
 	concurrency := 20
 	done := make(chan bool, concurrency)
 
@@ -157,18 +140,15 @@ func (s *PostgresV2IntegrationTestSuite) Test_PostgresV2_HighConcurrency() {
 		}()
 	}
 
-	// Wait for all goroutines
 	for i := 0; i < concurrency; i++ {
 		<-done
 	}
 
-	// Verify all updates succeeded
 	retrieved, err := s.store.GetPackage(s.ctx, "npm", "concurrent-test", "1.0.0")
 	s.NoError(err)
 	s.Equal(int64(concurrency), retrieved.DownloadCount)
 }
 
-// Test_PostgresV2_JSONB tests PostgreSQL JSONB functionality
 func (s *PostgresV2IntegrationTestSuite) Test_PostgresV2_JSONB() {
 	meta := map[string]string{
 		"author":      "Test Author",
@@ -191,7 +171,6 @@ func (s *PostgresV2IntegrationTestSuite) Test_PostgresV2_JSONB() {
 	err := s.store.SavePackage(s.ctx, pkg)
 	s.NoError(err)
 
-	// Retrieve and verify JSONB data
 	retrieved, err := s.store.GetPackage(s.ctx, "npm", "jsonb-test", "1.0.0")
 	s.NoError(err)
 	s.NotNil(retrieved.Metadata)

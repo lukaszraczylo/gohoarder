@@ -16,17 +16,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// MySQLV2IntegrationTestSuite embeds the V2 test suite with MySQL container
 type MySQLV2IntegrationTestSuite struct {
 	GORMStoreV2TestSuite
 	container *mysql.MySQLContainer
 }
 
-// SetupSuite runs once before all tests
 func (s *MySQLV2IntegrationTestSuite) SetupSuite() {
 	ctx := context.Background()
 
-	// Start MySQL container
 	container, err := mysql.Run(ctx, "mysql:8.0",
 		mysql.WithDatabase("testdb"),
 		mysql.WithUsername("testuser"),
@@ -41,7 +38,6 @@ func (s *MySQLV2IntegrationTestSuite) SetupSuite() {
 	s.container = container
 }
 
-// TearDownSuite runs once after all tests
 func (s *MySQLV2IntegrationTestSuite) TearDownSuite() {
 	if s.container != nil {
 		ctx := context.Background()
@@ -50,15 +46,12 @@ func (s *MySQLV2IntegrationTestSuite) TearDownSuite() {
 	}
 }
 
-// SetupTest runs before each test
 func (s *MySQLV2IntegrationTestSuite) SetupTest() {
 	s.ctx = context.Background()
 
-	// Get connection string from container
 	connStr, err := s.container.ConnectionString(s.ctx, "parseTime=true", "loc=UTC")
 	s.Require().NoError(err)
 
-	// Create GORM store with MySQL
 	cfg := Config{
 		Driver:          "mysql",
 		DSN:             connStr,
@@ -73,10 +66,8 @@ func (s *MySQLV2IntegrationTestSuite) SetupTest() {
 	s.Require().NotNil(s.store)
 }
 
-// TearDownTest runs after each test
 func (s *MySQLV2IntegrationTestSuite) TearDownTest() {
 	if s.store != nil {
-		// Clean up all tables for next test
 		tables := []string{
 			"download_events",
 			"download_stats_hourly",
@@ -106,7 +97,6 @@ func (s *MySQLV2IntegrationTestSuite) TearDownTest() {
 		})
 		s.Require().NoError(err)
 
-		// Re-seed default registries after truncate
 		defaultRegistries := []RegistryModel{
 			{Name: "npm", DisplayName: "NPM Registry", UpstreamURL: "https://registry.npmjs.org", Enabled: true, ScanByDefault: true},
 			{Name: "pypi", DisplayName: "PyPI", UpstreamURL: "https://pypi.org", Enabled: true, ScanByDefault: true},
@@ -116,14 +106,12 @@ func (s *MySQLV2IntegrationTestSuite) TearDownTest() {
 			s.store.db.Create(&reg)
 		}
 
-		// Rebuild registry cache
 		_ = s.store.loadRegistryCache()
 
 		_ = s.store.Close()
 	}
 }
 
-// TestMySQLV2IntegrationTestSuite runs the integration test suite with MySQL
 func TestMySQLV2IntegrationTestSuite(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration tests in short mode")
@@ -132,7 +120,6 @@ func TestMySQLV2IntegrationTestSuite(t *testing.T) {
 	suite.Run(t, new(MySQLV2IntegrationTestSuite))
 }
 
-// Test_MySQLV2_SpecificFeatures tests MySQL-specific features
 func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_SpecificFeatures() {
 	// Test that we're actually using MySQL
 	// VERSION() is a bare number ("8.0.46"); the server flavour is in version_comment.
@@ -142,13 +129,11 @@ func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_SpecificFeatures() {
 	s.Contains(comment, "MySQL")
 }
 
-// Test_MySQLV2_NoPartitioning tests that partition manager is nil for MySQL
 func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_NoPartitioning() {
 	// Partitioning is PostgreSQL only.
 	s.Nil(s.store.partitionManager)
 }
 
-// Test_MySQLV2_HighConcurrency tests MySQL's concurrent write support
 func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_HighConcurrency() {
 	pkg := &metadata.Package{
 		Registry:     "npm",
@@ -162,7 +147,6 @@ func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_HighConcurrency() {
 	err := s.store.SavePackage(s.ctx, pkg)
 	s.NoError(err)
 
-	// MySQL can handle concurrent writes (with InnoDB row-level locking)
 	concurrency := 15
 	done := make(chan bool, concurrency)
 
@@ -173,18 +157,15 @@ func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_HighConcurrency() {
 		}()
 	}
 
-	// Wait for all goroutines
 	for i := 0; i < concurrency; i++ {
 		<-done
 	}
 
-	// Verify all updates succeeded
 	retrieved, err := s.store.GetPackage(s.ctx, "npm", "concurrent-test", "1.0.0")
 	s.NoError(err)
 	s.Equal(int64(concurrency), retrieved.DownloadCount)
 }
 
-// Test_MySQLV2_JSON tests MySQL JSON functionality
 func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_JSON() {
 	meta := map[string]string{
 		"author":      "Test Author",
@@ -207,7 +188,6 @@ func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_JSON() {
 	err := s.store.SavePackage(s.ctx, pkg)
 	s.NoError(err)
 
-	// Retrieve and verify JSON data
 	retrieved, err := s.store.GetPackage(s.ctx, "npm", "json-test", "1.0.0")
 	s.NoError(err)
 	s.NotNil(retrieved.Metadata)
@@ -215,7 +195,6 @@ func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_JSON() {
 	s.Equal("Test Author", retrieved.Metadata["author"])
 }
 
-// Test_MySQLV2_TransactionRollback tests MySQL transaction rollback
 func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_TransactionRollback() {
 	pkg := &metadata.Package{
 		Registry:     "npm",
@@ -229,9 +208,7 @@ func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_TransactionRollback() {
 	err := s.store.SavePackage(s.ctx, pkg)
 	s.NoError(err)
 
-	// Try to update with invalid data that should trigger rollback
 	err = s.store.db.Transaction(func(tx *gorm.DB) error {
-		// First update succeeds
 		result := tx.Model(&PackageModel{}).
 			Where("registry_id = ? AND name = ? AND version = ?",
 				s.store.registryCache["npm"], "tx-test", "1.0.0").
@@ -240,9 +217,8 @@ func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_TransactionRollback() {
 			return result.Error
 		}
 
-		// Second operation fails (invalid foreign key)
 		invalidModel := &PackageModel{
-			RegistryID:   9999, // Non-existent registry
+			RegistryID:   9999,
 			Name:         "invalid",
 			Version:      "1.0.0",
 			StorageKey:   "invalid",
@@ -253,18 +229,14 @@ func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_TransactionRollback() {
 		return tx.Create(invalidModel).Error
 	})
 
-	// Transaction should fail
 	s.Error(err)
 
-	// Verify first update was rolled back
 	retrieved, err := s.store.GetPackage(s.ctx, "npm", "tx-test", "1.0.0")
 	s.NoError(err)
-	s.Equal(int64(0), retrieved.DownloadCount) // Should still be 0, not 1
+	s.Equal(int64(0), retrieved.DownloadCount)
 }
 
-// Test_MySQLV2_CharacterSet tests MySQL UTF-8 support
 func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_CharacterSet() {
-	// Test package with Unicode characters
 	pkg := &metadata.Package{
 		Registry:     "npm",
 		Name:         "unicode-test-世界-🚀",
@@ -281,7 +253,6 @@ func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_CharacterSet() {
 	err := s.store.SavePackage(s.ctx, pkg)
 	s.NoError(err)
 
-	// Retrieve and verify Unicode data preserved
 	retrieved, err := s.store.GetPackage(s.ctx, "npm", "unicode-test-世界-🚀", "1.0.0")
 	s.NoError(err)
 	s.Equal("unicode-test-世界-🚀", retrieved.Name)

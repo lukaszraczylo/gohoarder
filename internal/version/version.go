@@ -1,17 +1,12 @@
-// Package version exposes build-time version metadata (semver, commit, build
-// time, Go toolchain version) for the binary, populated via -ldflags.
+// Package version holds build metadata; the linker sets it with -ldflags -X.
 package version
 
 import "runtime"
 
 var (
-	// Version is the semantic version (set by linker flags)
-	Version = "dev"
-	// GitCommit is the git commit hash (set by linker flags)
+	Version   = "dev"
 	GitCommit = "unknown"
-	// BuildTime is the build timestamp (set by linker flags)
 	BuildTime = "unknown"
-	// GoVersion is the Go version used to build
 	GoVersion = runtime.Version()
 )
 

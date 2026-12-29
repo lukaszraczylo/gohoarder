@@ -1,5 +1,4 @@
-// Package errors provides typed application errors with structured codes
-// and wrapping helpers used across the GoHoarder service.
+// Package errors provides application errors with codes and wrapping.
 package errors
 
 import (

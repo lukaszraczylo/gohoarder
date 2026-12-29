@@ -1,6 +1,5 @@
 package errors
 
-// Error codes following consistent naming convention
 const (
 	// Client errors (4xx)
 	ErrCodeBadRequest      = "BAD_REQUEST"
@@ -14,7 +13,6 @@ const (
 	ErrCodeConflict        = "CONFLICT"
 	ErrCodeInvalidConfig   = "INVALID_CONFIG"
 
-	// Package-specific errors
 	ErrCodePackageNotFound   = "PACKAGE_NOT_FOUND"
 	ErrCodeVersionNotFound   = "VERSION_NOT_FOUND"
 	ErrCodeChecksumMismatch  = "CHECKSUM_MISMATCH"

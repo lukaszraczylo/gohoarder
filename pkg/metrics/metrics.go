@@ -11,7 +11,6 @@ import (
 )
 
 var (
-	// HTTP metrics
 	HTTPRequestsTotal = promauto.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "gohoarder_http_requests_total",
@@ -29,13 +28,12 @@ var (
 		[]string{"handler", "method"},
 	)
 
-	// Cache metrics
 	CacheRequests = promauto.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "gohoarder_cache_requests_total",
 			Help: "Total number of cache requests",
 		},
-		[]string{"status", "handler"}, // hit, miss, error
+		[]string{"status", "handler"}, // hit, miss
 	)
 
 	CacheSizeBytes = promauto.NewGaugeVec(
@@ -59,7 +57,7 @@ var (
 			Name: "gohoarder_cache_evictions_total",
 			Help: "Total number of cache evictions",
 		},
-		[]string{"reason"}, // ttl, lru, manual
+		[]string{"reason"}, // ttl, idle, lru
 	)
 
 	// WebSocketEventsDropped counts realtime events dropped because the broadcast channel was full.
@@ -70,13 +68,12 @@ var (
 		},
 	)
 
-	// Storage metrics
 	StorageOperations = promauto.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "gohoarder_storage_operations_total",
 			Help: "Total number of storage operations",
 		},
-		[]string{"backend", "operation", "status"}, // get, put, delete
+		[]string{"backend", "operation", "status"}, // operation: get, put, delete
 	)
 
 	StorageQuotaBytes = promauto.NewGaugeVec(
@@ -87,7 +84,6 @@ var (
 		[]string{"project"},
 	)
 
-	// Upstream metrics
 	UpstreamRequests = promauto.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "gohoarder_upstream_requests_total",
@@ -105,13 +101,12 @@ var (
 		[]string{"registry"},
 	)
 
-	// Security metrics
 	SecurityScans = promauto.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "gohoarder_security_scans_total",
 			Help: "Total number of security scans",
 		},
-		[]string{"scanner", "result"}, // clean, blocked, error
+		[]string{"scanner", "result"},
 	)
 
 	VulnerabilitiesFound = promauto.NewCounterVec(
@@ -122,7 +117,6 @@ var (
 		[]string{"severity"}, // low, medium, high, critical
 	)
 
-	// Circuit breaker metrics
 	CircuitBreakerState = promauto.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Name: "gohoarder_circuit_breaker_state",

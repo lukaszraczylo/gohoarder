@@ -209,11 +209,7 @@ func (s *GORMStoreV2TestSuite) Test_V2_DeletePackage_Success() {
 	s.Equal(int64(1), count) // Still in DB, just soft deleted
 }
 
-// Test_V2_SavePackage_AfterSoftDelete tests that saving the same
-// registry/name/version key after a soft delete (e.g. TTL expiry or
-// cache eviction) succeeds instead of colliding on the retained
-// storage_key UNIQUE index. Regression for the permanent 502 on
-// re-fetch of a once-evicted package.
+// A soft-deleted row keeps its unique storage_key, and a save of the same key must still succeed.
 func (s *GORMStoreV2TestSuite) Test_V2_SavePackage_AfterSoftDelete() {
 	pkg := &metadata.Package{
 		Registry:     "npm",
@@ -231,9 +227,7 @@ func (s *GORMStoreV2TestSuite) Test_V2_SavePackage_AfterSoftDelete() {
 	err = s.store.DeletePackage(s.ctx, "npm", "re-add-test", "1.0.0")
 	s.NoError(err)
 
-	// Re-save the same key (simulates re-fetch after cache miss).
-	// Before the fix this failed with:
-	//   UNIQUE constraint failed: packages.storage_key
+	// Save the key again, as a fetch after a cache miss does.
 	pkg2 := &metadata.Package{
 		Registry:     "npm",
 		Name:         "re-add-test",

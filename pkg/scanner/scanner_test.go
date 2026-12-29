@@ -279,7 +279,7 @@ func TestBroadcaster_NilBroadcasterSafe(t *testing.T) {
 }
 
 // stubBypassStore returns a package bypass and a clean scan result for a
-// Go cache-key package, to exercise FIX-H4 bypass-name normalization.
+// Go cache-key package, to exercise bypass-name normalization.
 type stubBypassStore struct {
 	*stubMetadataStore
 	scan     *metadata.ScanResult

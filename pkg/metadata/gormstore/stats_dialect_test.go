@@ -63,7 +63,7 @@ func TestSQLiteDailyRollupIsIdempotent(t *testing.T) {
 	require.EqualValues(t, 2, total)
 }
 
-// Databases written by the old code hold duplicate rows; the migration merges them.
+// Without the unique indexes a database can hold duplicate rows, which the migration merges.
 func TestSQLiteStatsDedupeMigration(t *testing.T) {
 	store := newTimeSeriesStore(t)
 	for _, name := range []string{"idx_stats_hourly_upsert", "idx_stats_daily_upsert"} {

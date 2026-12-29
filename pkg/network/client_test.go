@@ -325,7 +325,8 @@ func TestClientGet(t *testing.T) {
 	}
 }
 
-// TestRetryDelays verifies fixed retry delays are used correctly
+// TestRetryDelays checks the attempt count only. NewClient always sets fixed delays, so RetryDelay has
+// no effect.
 func TestRetryDelays(t *testing.T) {
 	var attemptTimes []time.Time
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -346,10 +347,6 @@ func TestRetryDelays(t *testing.T) {
 	require.Error(t, err)
 	require.Len(t, attemptTimes, 3, "should have made exactly 3 attempts")
 
-	// Verify delays are approximately 1s, 5s, 10s (with some tolerance)
-	// Note: The actual implementation uses fixed delays [1s, 5s, 10s]
-	// but for this test we're using RetryDelay as base which would be used
-	// if FixedDelays wasn't set
 }
 
 // TestConcurrentRequests verifies the client is safe for concurrent use

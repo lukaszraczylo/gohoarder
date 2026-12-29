@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The fixtures are real `npm audit --json` output from npm 11.12.1 (see FINDINGS GH-25).
+// The fixtures are real `npm audit --json` output from npm 11.12.1.
 func fixture(name string) string { return filepath.Join("testdata", name) }
 
 func readFixture(t *testing.T, name string) []byte {

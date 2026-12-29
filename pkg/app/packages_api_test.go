@@ -95,7 +95,7 @@ func TestListPackagesRecentFirst(t *testing.T) {
 	}
 }
 
-// The unpaginated list used to stop at 1000 rows without saying so.
+// The unpaginated list returns every row, past the 1000-row page limit.
 func TestListPackagesUnpaginatedHasNoCap(t *testing.T) {
 	a := newTestApp(t, nil)
 	ctx := context.Background()

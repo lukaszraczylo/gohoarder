@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The fixtures are real `pip-audit -f json` output from pip-audit 2.10.1 (see FINDINGS GH-25); the
+// The fixtures are real `pip-audit -f json` output from pip-audit 2.10.1; the
 // example proxy credential in the requests 2.19.0 advisory text is replaced by a placeholder.
 func fixture(name string) string { return filepath.Join("testdata", name) }
 

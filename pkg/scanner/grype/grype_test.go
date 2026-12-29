@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The fixtures are real `grype -o json -q` output from grype 0.121.2 (see FINDINGS GH-25).
+// The fixtures are real `grype -o json -q` output from grype 0.121.2.
 func fixture(name string) string { return filepath.Join("testdata", name) }
 
 func TestParseFileScanTargetIsAString(t *testing.T) {

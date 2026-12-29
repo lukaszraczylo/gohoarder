@@ -86,8 +86,8 @@ server:
   allowedOrigins: []
 
   # Additional environment variables for server container
-  # Use this to override config via environment variables
-  # Format: GOHOARDER_<CONFIG_KEY> (dots replaced with underscores)
+  # GOHOARDER_<CONFIG_KEY> (dots become underscores) overrides a key of config.yaml. A key that the
+  # chart does not render into config.yaml cannot be set this way: storage.s3.* needs storage.backend s3.
   # Examples:
   #   GOHOARDER_STORAGE_BACKEND: s3
   #   GOHOARDER_METADATA_BACKEND: postgresql
@@ -145,7 +145,7 @@ server:
 
 frontend:
   # Backend URL for API calls
-  backendUrl: ""  # Auto-configured if empty
+  backendUrl: ""  # "" = /api, proxied by the frontend nginx
 
   # Additional environment variables for frontend container
   # env:
@@ -188,8 +188,8 @@ frontend:
 scanner:
   # Additional environment variables for scanner container
   # env:
-  #   - name: GOHOARDER_SECURITY_SCANNERS_TRIVY_ENABLED
-  #     value: "true"
+  #   - name: GOHOARDER_LOGGING_LEVEL
+  #     value: "debug"
   env: []
 
   resources:
@@ -244,7 +244,7 @@ storage:
     existingSecret: ""
 
 metadata:
-  # Backend: sqlite, postgresql, mysql
+  # Backend: sqlite, postgresql, mysql. The chart renders no mysql settings into config.yaml.
   #
   # SQLite needs POSIX file locks and fails with "database is locked" on SMB/CIFS/NFS. Use local
   # storage or emptyDir with SQLite, and PostgreSQL or MySQL for several replicas.
@@ -281,13 +281,14 @@ metadata:
     parseTime: true
     existingSecret: ""
 
+  # The chart does not render maxOpenConns, maxIdleConns, connMaxLifetime or logLevel into config.yaml.
   maxOpenConns: 25
   maxIdleConns: 5
   connMaxLifetime: 3600  # seconds
   logLevel: "warn"  # silent, error, warn, info
 
 migration:
-  # Runs migrations in a server init container.
+  # Runs migrations in an init container of the server and scanner pods.
   enabled: true
 
   image:
@@ -312,7 +313,7 @@ cache:
   idleTTL: "168h"  # Remove cached items not requested for this long; "0" disables
   deletedRetention: "720h"  # Purge deleted package rows after this long; "0" keeps them forever
   maxSizeBytes: 536870912000  # 500GB
-  perProjectQuota: 53687091200  # 50GB
+  perProjectQuota: 53687091200  # 50GB; the server does not enforce it
   ttlOverrides:  # Per-registry metadata freshness; replaces defaultTTL for that registry. Keys: npm, pypi, go
     npm: "24h"
     pypi: "24h"
@@ -381,7 +382,7 @@ auth:
   bcryptCost: 10
   auditLog: true
 
-  # Stored in a Secret as ADMIN_API_KEY, which the server does not read. Empty = random on each render.
+  # Passed from a Secret as ADMIN_API_KEY, which the server does not read. Empty = random on each render.
   adminApiKey: ""
   existingSecret: ""
   secretKey: "admin-api-key"

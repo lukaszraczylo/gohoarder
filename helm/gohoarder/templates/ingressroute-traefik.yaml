@@ -1,7 +1,6 @@
 {{- if and .Values.ingress.enabled (eq .Values.ingress.className "traefik") -}}
 ---
-# Traefik IngressRoute for package registry paths
-# This handles package downloads including scoped packages with encoded slashes
+# Every route targets the frontend, which answers 404 on package paths.
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
@@ -12,8 +11,7 @@ spec:
   entryPoints:
     - websecure
   routes:
-    # Package registry routes with high priority
-    # PathPrefix matching to avoid Go's encoded slash rejection in regex
+    # PathPrefix, not a regexp match: scoped package paths carry an encoded slash.
     - match: Host(`{{ .Values.ingress.host | default (printf "%s.%s" "gohoarder" .Values.global.domain) }}`) && PathPrefix(`/npm/`)
       kind: Rule
       priority: 100
@@ -68,7 +66,6 @@ spec:
         {{- end }}
         {{- end }}
 
-    # All other routes (frontend, API, etc.) with lower priority
     - match: Host(`{{ .Values.ingress.host | default (printf "%s.%s" "gohoarder" .Values.global.domain) }}`)
       kind: Rule
       priority: 50
@@ -91,9 +88,7 @@ spec:
   {{- end }}
 
 ---
-# Middleware to handle encoded slashes in package paths
-# Note: This middleware attempts to work around Traefik's encoded slash limitation
-# but may not fully resolve the issue due to Go stdlib constraints
+# Adds request-path headers; it does not decode slashes.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -101,16 +96,14 @@ metadata:
   labels:
     {{- include "gohoarder.labels" . | nindent 4 }}
 spec:
-  # Use headers to pass original path information
-  # The backend can reconstruct the original URL from these headers
+  # The server reads neither header.
   headers:
     customRequestHeaders:
       X-Original-URI: "{{ .Request.URL.Path }}"
       X-Forwarded-Path: "{{ .Request.URL.Path }}"
 
 ---
-# ServersTransport configuration for backend communication
-# This ensures the backend connection doesn't have additional restrictions
+# No route references this ServersTransport.
 apiVersion: traefik.io/v1alpha1
 kind: ServersTransport
 metadata:

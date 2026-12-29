@@ -31,7 +31,6 @@ spec:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       {{- if .Values.migration.enabled }}
       initContainers:
-      # Wait for database to be ready
       - name: wait-for-db
         image: busybox:1.36
         command:
@@ -65,7 +64,6 @@ spec:
           requests:
             cpu: 10m
             memory: 32Mi
-      # Run database migrations
       - name: migrate
         image: "{{ .Values.migration.image.repository }}:{{ .Values.migration.image.tag | default .Chart.AppVersion }}"
         imagePullPolicy: {{ .Values.migration.image.pullPolicy }}

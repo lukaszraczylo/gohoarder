@@ -19,21 +19,17 @@ type PrewarmingHandlersTestSuite struct {
 }
 
 func (s *PrewarmingHandlersTestSuite) SetupTest() {
-	// Create pre-warming worker (disabled by default)
 	s.prewarmWorker = prewarming.NewWorker(prewarming.Config{
 		Enabled:       false,
 		MaxConcurrent: 5,
 	})
 
-	// Create app instance
 	s.appInst = &App{
 		prewarmWorker: s.prewarmWorker,
 	}
 
-	// Create Fiber app
 	s.app = fiber.New()
 
-	// Register routes
 	s.app.Get("/api/admin/prewarming/status", s.appInst.handlePrewarmingStatus)
 	s.app.Post("/api/admin/prewarming/trigger", s.appInst.handlePrewarmingTrigger)
 	s.app.Post("/api/admin/prewarming/package", s.appInst.handlePrewarmingPackage)
@@ -63,7 +59,7 @@ func (s *PrewarmingHandlersTestSuite) TestHandlePrewarmingStatus() {
 	}
 	err = json.NewDecoder(resp.Body).Decode(&result)
 	s.NoError(err)
-	s.False(result.Enabled) // Disabled in test setup
+	s.False(result.Enabled)
 }
 
 func (s *PrewarmingHandlersTestSuite) TestHandlePrewarmingTrigger() {

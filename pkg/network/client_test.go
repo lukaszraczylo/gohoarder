@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestClientGet tests the HTTP client Get method with various scenarios
 func TestClientGet(t *testing.T) {
 	tests := []struct {
 		serverBehavior func(*testing.T) *httptest.Server
@@ -28,7 +27,6 @@ func TestClientGet(t *testing.T) {
 		config         network.Config
 		wantErr        bool
 	}{
-		// GOOD: Successful GET request
 		{
 			name: "successful get request returns body",
 			serverBehavior: func(t *testing.T) *httptest.Server {
@@ -52,7 +50,6 @@ func TestClientGet(t *testing.T) {
 				assert.Equal(t, http.StatusOK, status)
 			},
 		},
-		// GOOD: Retry succeeds on second attempt
 		{
 			name: "retry succeeds after transient failure",
 			serverBehavior: func(t *testing.T) *httptest.Server {
@@ -82,7 +79,6 @@ func TestClientGet(t *testing.T) {
 				assert.Equal(t, http.StatusOK, status)
 			},
 		},
-		// GOOD: Headers are properly sent
 		{
 			name: "custom headers are sent correctly",
 			serverBehavior: func(t *testing.T) *httptest.Server {
@@ -104,7 +100,6 @@ func TestClientGet(t *testing.T) {
 				assert.Equal(t, http.StatusOK, status)
 			},
 		},
-		// WRONG: Server returns 404 (non-retryable)
 		{
 			name: "404 error is not retried",
 			serverBehavior: func(t *testing.T) *httptest.Server {
@@ -123,7 +118,6 @@ func TestClientGet(t *testing.T) {
 				assert.Equal(t, http.StatusNotFound, status)
 			},
 		},
-		// WRONG: Server returns 429 (rate limited - retryable)
 		{
 			name: "429 rate limit triggers retry with fixed delays",
 			serverBehavior: func(t *testing.T) *httptest.Server {
@@ -150,7 +144,6 @@ func TestClientGet(t *testing.T) {
 				assert.Equal(t, "success-after-rate-limit", string(data))
 			},
 		},
-		// BAD: All retries exhausted
 		{
 			name: "all retries fail returns error",
 			serverBehavior: func(t *testing.T) *httptest.Server {
@@ -166,7 +159,6 @@ func TestClientGet(t *testing.T) {
 			wantErr:     true,
 			errContains: "retry attempts failed",
 		},
-		// BAD: Server timeout
 		{
 			name: "server timeout returns error",
 			serverBehavior: func(t *testing.T) *httptest.Server {
@@ -182,7 +174,6 @@ func TestClientGet(t *testing.T) {
 			wantErr:     true,
 			errContains: "context deadline exceeded",
 		},
-		// EDGE 1: Context timeout (deadline exceeded)
 		{
 			name: "context timeout stops retry",
 			serverBehavior: func(t *testing.T) *httptest.Server {
@@ -199,7 +190,6 @@ func TestClientGet(t *testing.T) {
 			wantErr:     true,
 			errContains: "context deadline exceeded",
 		},
-		// EDGE 2: Empty response body
 		{
 			name: "empty response body handled correctly",
 			serverBehavior: func(t *testing.T) *httptest.Server {
@@ -218,12 +208,11 @@ func TestClientGet(t *testing.T) {
 				assert.Empty(t, data)
 			},
 		},
-		// EDGE 3: Large response body
 		{
 			name: "large response body handled correctly",
 			serverBehavior: func(t *testing.T) *httptest.Server {
 				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					largeBody := strings.Repeat("a", 1024*1024) // 1MB
+					largeBody := strings.Repeat("a", 1024*1024)
 					w.WriteHeader(http.StatusOK)
 					_, _ = w.Write([]byte(largeBody)) // #nosec G104 -- Websocket buffer write
 				}))
@@ -239,7 +228,6 @@ func TestClientGet(t *testing.T) {
 				assert.Len(t, data, 1024*1024)
 			},
 		},
-		// EDGE 4: Circuit breaker enabled
 		{
 			name: "circuit breaker opens after failures",
 			serverBehavior: func(t *testing.T) *httptest.Server {
@@ -261,7 +249,6 @@ func TestClientGet(t *testing.T) {
 			wantErr:     true,
 			errContains: "retry attempts failed",
 		},
-		// EDGE 5: Rate limiting enabled
 		{
 			name: "rate limiter throttles requests",
 			serverBehavior: func(t *testing.T) *httptest.Server {
@@ -272,7 +259,7 @@ func TestClientGet(t *testing.T) {
 			config: network.Config{
 				Timeout:    5 * time.Second,
 				MaxRetries: 1,
-				RateLimit:  10, // 10 req/sec
+				RateLimit:  10,
 				RateBurst:  1,
 			},
 			validateStatus: func(t *testing.T, status int) {
@@ -283,24 +270,20 @@ func TestClientGet(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Arrange
 			server := tt.serverBehavior(t)
 			defer server.Close() // #nosec G104 -- Cleanup, error not critical
 
 			client := network.NewClient(tt.config)
 			ctx := context.Background()
 
-			// For context timeout test
 			if strings.Contains(tt.name, "context timeout") {
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithTimeout(ctx, 100*time.Millisecond)
 				defer cancel()
 			}
 
-			// Act
 			body, status, err := client.Get(ctx, server.URL, tt.headers)
 
-			// Assert
 			if tt.wantErr {
 				require.Error(t, err)
 				if tt.errContains != "" {
@@ -349,7 +332,6 @@ func TestRetryDelays(t *testing.T) {
 
 }
 
-// TestConcurrentRequests verifies the client is safe for concurrent use
 func TestConcurrentRequests(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -365,7 +347,6 @@ func TestConcurrentRequests(t *testing.T) {
 	const concurrent = 10
 	errs := make(chan error, concurrent)
 
-	// Launch concurrent requests
 	for i := 0; i < concurrent; i++ {
 		go func() {
 			ctx := context.Background()
@@ -396,17 +377,12 @@ func TestConcurrentRequests(t *testing.T) {
 		}()
 	}
 
-	// Wait for all to complete
 	for i := 0; i < concurrent; i++ {
 		err := <-errs
 		assert.NoError(t, err)
 	}
 }
 
-// TestCircuitBreakerOpens verifies that a configured number of consecutive
-// failed requests opens the circuit breaker and that subsequent requests are
-// rejected with the circuit-open error until the breaker half-open window
-// elapses and a request succeeds again.
 func TestCircuitBreakerOpens(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -426,13 +402,11 @@ func TestCircuitBreakerOpens(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Three consecutive failed requests open the breaker.
 	for i := 0; i < 3; i++ {
 		_, _, err := client.Get(ctx, server.URL, nil)
 		assert.Error(t, err)
 	}
 
-	// The next request is rejected because the breaker is open.
 	_, _, err := client.Get(ctx, server.URL, nil)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "circuit breaker is open")

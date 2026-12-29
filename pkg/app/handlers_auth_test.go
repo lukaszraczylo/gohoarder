@@ -20,18 +20,14 @@ type AuthHandlersTestSuite struct {
 }
 
 func (s *AuthHandlersTestSuite) SetupTest() {
-	// Create auth manager
 	s.authManager = auth.New()
 
-	// Create app instance
 	s.appInst = &App{
 		authManager: s.authManager,
 	}
 
-	// Create Fiber app
 	s.app = fiber.New()
 
-	// Register routes
 	s.app.Post("/api/admin/keys", s.appInst.handleGenerateAPIKey)
 	s.app.Get("/api/admin/keys", s.appInst.handleListAPIKeys)
 	s.app.Delete("/api/admin/keys/:key_id", s.appInst.handleRevokeAPIKey)
@@ -115,7 +111,7 @@ func (s *AuthHandlersTestSuite) TestHandleGenerateAPIKey() {
 			req := httptest.NewRequest("POST", "/api/admin/keys", bytes.NewReader(bodyBytes))
 			req.Header.Set("Content-Type", "application/json")
 
-			resp, err := s.app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true}) // 5 second timeout for CI environments
+			resp, err := s.app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
 			s.Require().NoError(err)
 			s.Equal(tt.expectedStatus, resp.StatusCode)
 
@@ -139,13 +135,12 @@ func (s *AuthHandlersTestSuite) TestHandleGenerateAPIKey() {
 }
 
 func (s *AuthHandlersTestSuite) TestHandleListAPIKeys() {
-	// Generate some test keys first
 	_, _, _ = s.authManager.GenerateAPIKey("test-key-1", auth.RoleReadOnly, nil)
 	_, _, _ = s.authManager.GenerateAPIKey("test-key-2", auth.RoleReadWrite, nil)
 	_, _, _ = s.authManager.GenerateAPIKey("test-key-3", auth.RoleAdmin, nil)
 
 	req := httptest.NewRequest("GET", "/api/admin/keys", nil)
-	resp, err := s.app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true}) // 5 second timeout for CI environments
+	resp, err := s.app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
 	s.Require().NoError(err)
 	s.Equal(200, resp.StatusCode)
 
@@ -157,7 +152,6 @@ func (s *AuthHandlersTestSuite) TestHandleListAPIKeys() {
 	s.NoError(err)
 	s.GreaterOrEqual(result.Total, 3)
 
-	// Verify keys don't include the actual key value
 	for _, key := range result.Keys {
 		s.NotEmpty(key["id"])
 		s.NotEmpty(key["role"])
@@ -167,7 +161,6 @@ func (s *AuthHandlersTestSuite) TestHandleListAPIKeys() {
 }
 
 func (s *AuthHandlersTestSuite) TestHandleRevokeAPIKey() {
-	// Generate a test key
 	keyInfo, _, _ := s.authManager.GenerateAPIKey("test-revoke-key", auth.RoleReadOnly, nil)
 
 	tests := []struct {
@@ -190,7 +183,7 @@ func (s *AuthHandlersTestSuite) TestHandleRevokeAPIKey() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			req := httptest.NewRequest("DELETE", "/api/admin/keys/"+tt.keyID, nil)
-			resp, err := s.app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true}) // 5 second timeout for CI environments
+			resp, err := s.app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
 			s.Require().NoError(err)
 			s.Equal(tt.expectedStatus, resp.StatusCode)
 
@@ -208,13 +201,12 @@ func (s *AuthHandlersTestSuite) TestHandleGenerateAPIKeyInvalidJSON() {
 	req := httptest.NewRequest("POST", "/api/admin/keys", bytes.NewReader([]byte("invalid json")))
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := s.app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true}) // 5 second timeout for CI environments
+	resp, err := s.app.Test(req, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
 	s.Require().NoError(err)
 	s.Equal(400, resp.StatusCode)
 }
 
 func (s *AuthHandlersTestSuite) TestGenerateAndRevokeKeyFlow() {
-	// Generate a key
 	bodyBytes, _ := json.Marshal(map[string]string{
 		"role": "readonly",
 		"name": "integration-test-key",
@@ -222,7 +214,7 @@ func (s *AuthHandlersTestSuite) TestGenerateAndRevokeKeyFlow() {
 
 	req1 := httptest.NewRequest("POST", "/api/admin/keys", bytes.NewReader(bodyBytes))
 	req1.Header.Set("Content-Type", "application/json")
-	resp1, err := s.app.Test(req1, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true}) // 5 second timeout for CI environments
+	resp1, err := s.app.Test(req1, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
 	s.Require().NoError(err)
 	s.Equal(201, resp1.StatusCode)
 
@@ -234,9 +226,8 @@ func (s *AuthHandlersTestSuite) TestGenerateAndRevokeKeyFlow() {
 	s.Require().NoError(err)
 	keyID := createResult.KeyID
 
-	// List keys - should include our new key
 	req2 := httptest.NewRequest("GET", "/api/admin/keys", nil)
-	resp2, err := s.app.Test(req2, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true}) // 5 second timeout for CI environments
+	resp2, err := s.app.Test(req2, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
 	s.Require().NoError(err)
 	s.Equal(200, resp2.StatusCode)
 
@@ -256,15 +247,13 @@ func (s *AuthHandlersTestSuite) TestGenerateAndRevokeKeyFlow() {
 	}
 	s.True(found, "newly created key should be in the list")
 
-	// Revoke the key
 	req3 := httptest.NewRequest("DELETE", "/api/admin/keys/"+keyID, nil)
-	resp3, err := s.app.Test(req3, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true}) // 5 second timeout for CI environments
+	resp3, err := s.app.Test(req3, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
 	s.Require().NoError(err)
 	s.Equal(200, resp3.StatusCode)
 
-	// List keys again - should not include the revoked key
 	req4 := httptest.NewRequest("GET", "/api/admin/keys", nil)
-	resp4, err := s.app.Test(req4, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true}) // 5 second timeout for CI environments
+	resp4, err := s.app.Test(req4, fiber.TestConfig{Timeout: 5 * time.Second, FailOnTimeout: true})
 	s.Require().NoError(err)
 	s.Equal(200, resp4.StatusCode)
 

@@ -19,13 +19,11 @@ type AnalyticsHandlersTestSuite struct {
 }
 
 func (s *AnalyticsHandlersTestSuite) SetupTest() {
-	// Create analytics engine
 	s.engine = analytics.NewEngine(analytics.Config{
 		MaxEvents:     10000,
 		FlushInterval: 5 * time.Minute,
 	})
 
-	// Seed some test data
 	s.engine.TrackDownload(analytics.PackageDownload{
 		Registry:  "npm",
 		Name:      "lodash",
@@ -48,15 +46,12 @@ func (s *AnalyticsHandlersTestSuite) SetupTest() {
 		BytesSize: 512,
 	})
 
-	// Create app instance
 	s.appInst = &App{
 		analyticsEngine: s.engine,
 	}
 
-	// Create Fiber app
 	s.app = fiber.New()
 
-	// Register routes
 	s.app.Get("/api/analytics/top", s.appInst.handleAnalyticsTopPackages)
 	s.app.Get("/api/analytics/trending", s.appInst.handleAnalyticsTrendingPackages)
 	s.app.Get("/api/analytics/trends", s.appInst.handleAnalyticsTrends)

@@ -254,7 +254,6 @@ func TestOptionalAuth_BadKey_ContinuesAnonymously(t *testing.T) {
 	app := fiber.New(fiber.Config{})
 	app.Use("/protected", OptionalAuth(mgr))
 	app.Get("/protected", func(c fiber.Ctx) error {
-		// Bad key should NOT populate locals.
 		require.Nil(t, c.Locals(LocalAuthKey))
 		return c.SendStatus(200)
 	})

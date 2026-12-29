@@ -13,7 +13,6 @@ import (
 	gws "github.com/gorilla/websocket"
 )
 
-// TestCloseSendIdempotent ensures double-close on client.send is safe.
 func TestCloseSendIdempotent(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -45,9 +44,7 @@ func TestCloseSendIdempotent(t *testing.T) {
 	}
 }
 
-// TestUnregisterChannelBuffered verifies unregister channel is buffered so
-// non-blocking sends from broadcastEvent/pingClients don't block or leak
-// goroutines under a stuck consumer.
+// broadcastEvent and pingClients send to unregister without blocking, so the channel needs a buffer.
 func TestUnregisterChannelBuffered(t *testing.T) {
 	s := NewServer(Config{})
 	if cap(s.unregister) < 256 {
@@ -55,9 +52,7 @@ func TestUnregisterChannelBuffered(t *testing.T) {
 	}
 }
 
-// TestConcurrentConnectionsCloseNoPanic spawns N concurrent websocket clients,
-// closes them all, and asserts no panic. Also performs a coarse goroutine-leak
-// check (pre/post counts within a small delta).
+// The goroutine-leak check is coarse: it compares counts before and after, within a small delta.
 func TestConcurrentConnectionsCloseNoPanic(t *testing.T) {
 	startGoros := runtime.NumGoroutine()
 
@@ -86,7 +81,6 @@ func TestConcurrentConnectionsCloseNoPanic(t *testing.T) {
 		conns = append(conns, c)
 	}
 
-	// Allow registrations to settle.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		srv.mu.RLock()
@@ -98,7 +92,6 @@ func TestConcurrentConnectionsCloseNoPanic(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	// Concurrent close from many goroutines simulates burst disconnect.
 	var wg sync.WaitGroup
 	for _, c := range conns {
 		wg.Add(1)
@@ -128,9 +121,7 @@ func TestConcurrentConnectionsCloseNoPanic(t *testing.T) {
 	}
 }
 
-// TestBroadcastWithFullClientBufferDoesNotLeakGoroutines verifies the
-// non-blocking unregister send path: a client with a full send buffer should
-// be unregistered without spawning per-event goroutines.
+// A client with a full send buffer must be unregistered.
 func TestBroadcastWithFullClientBufferDoesNotLeakGoroutines(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -140,15 +131,13 @@ func TestBroadcastWithFullClientBufferDoesNotLeakGoroutines(t *testing.T) {
 	// non-blocking unregister send without races on the real loop.
 	go s.run(ctx)
 
-	// Inject a fake client with a full send buffer.
 	c := &Client{
 		send:          make(chan []byte, 1),
 		subscriptions: make(map[EventType]bool),
 	}
-	c.send <- []byte("filler") // buffer now full
+	c.send <- []byte("filler")
 	s.register <- c
 
-	// Wait for registration.
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		s.mu.RLock()
@@ -160,13 +149,10 @@ func TestBroadcastWithFullClientBufferDoesNotLeakGoroutines(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	// Broadcast many events. Buffer is full, so each will hit the default
-	// branch and try to non-blocking-send to s.unregister.
 	for i := 0; i < 1000; i++ {
 		s.Broadcast(EventStatsUpdate, map[string]interface{}{"n": i})
 	}
 
-	// Wait for client to be unregistered.
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		s.mu.RLock()

@@ -42,7 +42,6 @@ func main() {
 	flag.StringVar(&cfg.LogLevel, "log-level", "info", "Log level: debug, info, warn, error")
 	flag.Parse()
 
-	// Setup logging
 	setupLogging(cfg.LogLevel)
 
 	log.Info().
@@ -76,7 +75,6 @@ func setupLogging(level string) {
 }
 
 func RunMigration(cfg MigrationConfig) error {
-	// Validate config
 	if cfg.Driver == "" {
 		return fmt.Errorf("driver is required (set DB_DRIVER or --driver)")
 	}
@@ -87,7 +85,6 @@ func RunMigration(cfg MigrationConfig) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout)
 	defer cancel()
 
-	// Connect to database
 	db, err := connectToDatabase(cfg.Driver, cfg.DSN)
 	if err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
@@ -99,12 +96,10 @@ func RunMigration(cfg MigrationConfig) error {
 	}
 	defer func() { _ = sqlDB.Close() }()
 
-	// Wait for database to be ready
 	if err := waitForDB(ctx, sqlDB, 60*time.Second); err != nil {
 		return fmt.Errorf("database not ready: %w", err)
 	}
 
-	// Initialize gormigrate with custom options
 	opts := gormigrate.DefaultOptions
 	opts.TableName = "gohoarder_migrations"
 	m := gormigrate.New(db, opts, gormstore.GetMigrations())
@@ -113,7 +108,6 @@ func RunMigration(cfg MigrationConfig) error {
 		Str("table", "gohoarder_migrations").
 		Msg("Migration tracking table initialized")
 
-	// Execute action
 	switch cfg.Action {
 	case "migrate":
 		return runMigrate(m)
@@ -132,7 +126,6 @@ func RunMigration(cfg MigrationConfig) error {
 }
 
 func connectToDatabase(driver, dsn string) (*gorm.DB, error) {
-	// Configure GORM logger using standard library log
 	gormLogger := logger.New(
 		stdlog.New(os.Stdout, "\r\n", stdlog.LstdFlags),
 		logger.Config{

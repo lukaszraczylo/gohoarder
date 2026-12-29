@@ -17,21 +17,17 @@ type Config struct {
 
 // Init initializes the global logger
 func Init(cfg Config) error {
-	// Set log level
 	level, err := zerolog.ParseLevel(cfg.Level)
 	if err != nil {
 		level = zerolog.InfoLevel
 	}
 	zerolog.SetGlobalLevel(level)
 
-	// Set time format
 	zerolog.TimeFieldFormat = zerolog.TimeFormatUnixMs
 
-	// Set format
 	if cfg.Format == "pretty" {
 		log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stdout, TimeFormat: "15:04:05.000"})
 	} else {
-		// JSON format (default for production)
 		log.Logger = zerolog.New(os.Stdout).With().Timestamp().Logger()
 	}
 

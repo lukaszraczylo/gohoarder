@@ -100,7 +100,6 @@ func (c *Checker) RunChecks(ctx context.Context) *HealthData {
 			Error:  errMsg,
 		}
 
-		// Determine overall status
 		if status == StatusUnhealthy {
 			overallStatus = StatusUnhealthy
 		} else if status == StatusDegraded && overallStatus == StatusHealthy {

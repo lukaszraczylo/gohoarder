@@ -13,7 +13,6 @@ type UUID [16]byte
 // New generates a random UUID v4
 func New() UUID {
 	var u UUID
-	// Read random bytes
 	if _, err := rand.Read(u[:]); err != nil {
 		panic(fmt.Sprintf("failed to generate UUID: %v", err))
 	}

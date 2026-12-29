@@ -30,13 +30,11 @@ func init() {
 }
 
 func runServe(cmd *cobra.Command, args []string) error {
-	// Load configuration
 	cfg, err := config.Load(configPath)
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
-	// Initialize logger
 	if logErr := logger.Init(logger.Config{
 		Level:  cfg.Logging.Level,
 		Format: cfg.Logging.Format,
@@ -51,13 +49,11 @@ func runServe(cmd *cobra.Command, args []string) error {
 
 	telemetry.Send("gohoarder", version.Version)
 
-	// Create and run application
 	application, err := app.New(cfg)
 	if err != nil {
 		return fmt.Errorf("failed to create application: %w", err)
 	}
 
-	// Run application (blocks until shutdown)
 	if err := application.Run(); err != nil {
 		return fmt.Errorf("application error: %w", err)
 	}

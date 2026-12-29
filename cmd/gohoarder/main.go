@@ -18,11 +18,9 @@ Supports npm, pip, and Go modules with transparent caching, security scanning, a
 }
 
 func init() {
-	// Add commands
 	rootCmd.AddCommand(commands.ServeCmd)
 	rootCmd.AddCommand(commands.VersionCmd)
 
-	// Set version template
 	rootCmd.SetVersionTemplate(fmt.Sprintf(
 		"GoHoarder %s\nGit Commit: %s\nBuilt: %s\nGo Version: %s\nPlatform: %s\n",
 		version.Version,

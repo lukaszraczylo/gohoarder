@@ -52,10 +52,8 @@ type PopularPackage struct {
 
 // Engine tracks and analyzes package downloads.
 //
-// Lock ordering: never hold both downloadsMu and statsMu at the same time.
-// Code paths must acquire only one of the two; if they need both views, they
-// must take a snapshot under the first lock and release it before taking the
-// second.
+// Never hold downloadsMu and statsMu at the same time: snapshot under one, release it, then take the
+// other.
 type Engine struct {
 	stats       map[string]*PackageStats
 	flushTicker *time.Ticker
@@ -92,10 +90,8 @@ func NewEngine(cfg Config) *Engine {
 		doneChan:    make(chan struct{}),
 	}
 
-	// Load existing stats from metadata store
 	engine.loadStats()
 
-	// Start background flush goroutine
 	go engine.flushLoop()
 
 	log.Info().
@@ -107,18 +103,12 @@ func NewEngine(cfg Config) *Engine {
 }
 
 // TrackDownload records a package download event.
-//
-// Locks are taken sequentially (never nested) to avoid the lock-ordering
-// inversion between downloadsMu and statsMu that exists elsewhere in the
-// engine: append to the buffer under downloadsMu, release it, then update
-// stats under statsMu.
 func (e *Engine) TrackDownload(download PackageDownload) {
 	// Callers pass names sliced from a request buffer that the server reuses; keep our own copy.
 	download.Registry = strings.Clone(download.Registry)
 	download.Name = strings.Clone(download.Name)
 	download.Version = strings.Clone(download.Version)
 
-	// Append to buffer and decide whether buffer is full.
 	e.downloadsMu.Lock()
 	e.downloads = append(e.downloads, download)
 	bufferFull := len(e.downloads) >= e.maxEvents
@@ -128,7 +118,7 @@ func (e *Engine) TrackDownload(download PackageDownload) {
 	// strictly disjoint.
 	e.updateStats(download)
 
-	// Flush if buffer is full. The flush goroutine acquires downloadsMu
+	// flushLoop takes downloadsMu itself, so hold no lock when spawning it.
 	// itself; we must not hold any lock when spawning it.
 	if bufferFull {
 		go e.flush()
@@ -179,7 +169,6 @@ func (e *Engine) GetPackageStats(registry, name string) (*PackageStats, bool) {
 		return nil, false
 	}
 
-	// Return a copy to avoid race conditions
 	statsCopy := *stats
 	statsCopy.versions = nil
 	return &statsCopy, true
@@ -199,7 +188,6 @@ func (e *Engine) GetTopPackages(limit int) []PopularPackage {
 		})
 	}
 
-	// Sort by downloads descending
 	sort.Slice(packages, func(i, j int) bool {
 		return packages[i].Downloads > packages[j].Downloads
 	})
@@ -212,12 +200,7 @@ func (e *Engine) GetTopPackages(limit int) []PopularPackage {
 }
 
 // GetTrendingPackages returns packages with growing popularity.
-//
-// The implementation takes a snapshot of stats under statsMu, releases it,
-// and only then queries the downloads buffer. This preserves the invariant
-// that downloadsMu and statsMu are never held simultaneously.
 func (e *Engine) GetTrendingPackages(limit int) []PopularPackage {
-	// Snapshot stats under statsMu only.
 	type statsSnapshot struct {
 		registry  string
 		name      string
@@ -242,7 +225,6 @@ func (e *Engine) GetTrendingPackages(limit int) []PopularPackage {
 		// only; statsMu is no longer held here.
 		recent := e.getRecentDownloads(s.registry, s.name, sevenDaysAgo)
 
-		// Calculate trend (simple growth rate)
 		trend := 0.0
 		if s.downloads > 0 {
 			trend = float64(recent) / float64(s.downloads) * 100
@@ -257,7 +239,6 @@ func (e *Engine) GetTrendingPackages(limit int) []PopularPackage {
 		})
 	}
 
-	// Sort by trend descending
 	sort.Slice(packages, func(i, j int) bool {
 		return packages[i].Trend > packages[j].Trend
 	})
@@ -344,7 +325,7 @@ func (e *Engine) GetTotalStats() map[string]interface{} {
 	}
 }
 
-// flushLoop periodically flushes download events to metadata store.
+// flushLoop flushes the download buffer periodically.
 // Closes doneChan after the final flush so Close can wait for it.
 func (e *Engine) flushLoop() {
 	defer close(e.doneChan)
@@ -359,7 +340,7 @@ func (e *Engine) flushLoop() {
 	}
 }
 
-// flush persists download events to metadata store
+// flush empties the download buffer. Events are not persisted.
 func (e *Engine) flush() {
 	e.downloadsMu.Lock()
 	downloads := e.downloads
@@ -374,26 +355,16 @@ func (e *Engine) flush() {
 		Int("events", len(downloads)).
 		Msg("Flushing analytics events")
 
-	// In a real implementation, this would persist to the metadata store
-	// For now, we just clear the buffer
-	// TODO: Add actual persistence when metadata store supports analytics tables
+	// TODO: persist the events once the metadata store has analytics tables.
 }
 
-// loadStats loads existing statistics from metadata store
+// loadStats only logs: stats are not persisted, so they start empty.
 func (e *Engine) loadStats() {
-	// TODO: Load stats from metadata store when analytics tables are implemented
 	log.Debug().Msg("Loading analytics stats from metadata store")
 }
 
-// Close stops the analytics engine. Safe to call multiple times.
-//
-// Shutdown sequence:
-//  1. signal stopChan (sync.Once-guarded so we never close twice)
-//  2. stop the ticker
-//  3. wait for flushLoop to drain and run its final flush via doneChan
-//
-// We do not call flush() directly here — flushLoop owns the final flush, so
-// there is exactly one flush at shutdown.
+// Close stops the analytics engine and waits for flushLoop to run the final flush. Safe to call more
+// than once.
 func (e *Engine) Close() {
 	e.closeOnce.Do(func() {
 		close(e.stopChan)
@@ -435,7 +406,6 @@ func (e *Engine) SearchPackages(query string, limit int) []PackageStats {
 
 	results := make([]PackageStats, 0)
 	for _, stats := range e.stats {
-		// Simple substring search
 		if contains(stats.Name, query) {
 			results = append(results, *stats)
 		}
@@ -444,7 +414,6 @@ func (e *Engine) SearchPackages(query string, limit int) []PackageStats {
 		}
 	}
 
-	// Sort by downloads
 	sort.Slice(results, func(i, j int) bool {
 		return results[i].TotalDownloads > results[j].TotalDownloads
 	})

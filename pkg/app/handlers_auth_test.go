@@ -152,7 +152,13 @@ func (s *AuthHandlersTestSuite) TestHandleListAPIKeys() {
 	s.NoError(err)
 	s.GreaterOrEqual(result.Total, 3)
 
+	// A field outside this list could carry the key or its hash.
 	for _, key := range result.Keys {
+		fields := make([]string, 0, len(key))
+		for field := range key {
+			fields = append(fields, field)
+		}
+		s.ElementsMatch([]string{"id", "name", "role", "created_at", "expires_at", "last_used_at", "permissions"}, fields)
 		s.NotEmpty(key["id"])
 		s.NotEmpty(key["role"])
 		s.NotEmpty(key["name"])

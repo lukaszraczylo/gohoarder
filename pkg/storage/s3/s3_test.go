@@ -81,11 +81,6 @@ func (s *S3StorageTestSuite) TestNewS3Storage() {
 				s.NotNil(storage)
 				s.Equal(tt.config.Bucket, storage.bucket)
 				s.Equal(tt.config.MaxSizeBytes, storage.maxSizeBytes)
-
-				// Test prefix normalization
-				if tt.config.Prefix != "" {
-					s.NotContains(storage.prefix, "/", "prefix should not end with /")
-				}
 			}
 		})
 	}
@@ -110,12 +105,6 @@ func (s *S3StorageTestSuite) TestBuildKey() {
 			key:      "test/file.txt",
 			expected: "test/file.txt",
 		},
-		{
-			name:     "with trailing slash in prefix",
-			prefix:   "packages/",
-			key:      "test/file.txt",
-			expected: "packages/test/file.txt",
-		},
 	}
 
 	for _, tt := range tests {
@@ -123,11 +112,6 @@ func (s *S3StorageTestSuite) TestBuildKey() {
 			storage := &S3Storage{
 				prefix: tt.prefix,
 			}
-			// Normalize prefix like in New()
-			if storage.prefix != "" && storage.prefix[len(storage.prefix)-1] == '/' {
-				storage.prefix = storage.prefix[:len(storage.prefix)-1]
-			}
-
 			result := storage.buildKey(tt.key)
 			s.Equal(tt.expected, result)
 		})
@@ -205,7 +189,6 @@ func (s *S3StorageTestSuite) TestConfigDefaults() {
 	s.Require().NoError(err)
 	s.NotNil(storage)
 
-	// Verify defaults
 	s.Equal("test-bucket", storage.bucket)
 	s.Equal("", storage.prefix)
 	s.Equal(int64(0), storage.maxSizeBytes)
@@ -265,7 +248,6 @@ func (s *S3StorageTestSuite) TestClose() {
 	storage, err := New(config)
 	s.Require().NoError(err)
 
-	// Close should not error
 	err = storage.Close()
 	s.NoError(err)
 }

@@ -89,12 +89,9 @@ func (s *SMBStorageTestSuite) TestNewSMBStorage() {
 				}
 				s.Nil(storage)
 			} else {
-				// Note: This will fail in actual execution since we can't connect to a real SMB server
-				// But it tests the validation logic
-				if err != nil {
-					// Connection errors are expected in unit tests
-					s.Contains(err.Error(), "Failed to create initial SMB connection")
-				}
+				// New only logs connection failures, so a valid config succeeds without a server.
+				s.NoError(err)
+				s.NotNil(storage)
 			}
 		})
 	}
@@ -105,7 +102,7 @@ func (s *SMBStorageTestSuite) TestKeyToPath() {
 		name        string
 		basePath    string
 		key         string
-		expectedWin string // Expected Windows-style path
+		expectedWin string
 	}{
 		{
 			name:        "simple key with base path",
@@ -190,21 +187,15 @@ func (s *SMBStorageTestSuite) TestPathToKey() {
 }
 
 func (s *SMBStorageTestSuite) TestConfigDefaults() {
-	config := Config{
+	storage, err := New(Config{
 		Host:     "fileserver.example.com",
 		Share:    "gohoarder",
 		Username: "testuser",
 		Password: "testpass",
-	}
-
-	// This will fail to connect, but we can verify the config validation
-	_, err := New(config)
-
-	// We expect a connection error, not a validation error
-	if err != nil {
-		s.NotContains(err.Error(), "host is required")
-		s.NotContains(err.Error(), "share is required")
-	}
+	})
+	s.Require().NoError(err)
+	s.Equal(5, storage.poolSize)
+	s.Equal(445, storage.config.Port)
 }
 
 func (s *SMBStorageTestSuite) TestPathNormalization() {
@@ -250,58 +241,22 @@ func (s *SMBStorageTestSuite) TestPathNormalization() {
 				Password: "testpass",
 			}
 
-			// This will fail to connect, but we can check the config
-			storage, _ := New(config)
-			if storage != nil {
-				s.Equal(tt.expectedPath, storage.config.Path)
-			}
+			storage, err := New(config)
+			s.Require().NoError(err)
+			s.Equal(tt.expectedPath, storage.config.Path)
 		})
 	}
 }
 
-func (s *SMBStorageTestSuite) TestPoolSizeDefaults() {
-	config := Config{
-		Host:     "fileserver.example.com",
-		Share:    "gohoarder",
-		Username: "testuser",
-		Password: "testpass",
-	}
-
-	storage, _ := New(config)
-	if storage != nil {
-		s.Equal(5, storage.poolSize) // Default pool size
-	}
-}
-
-func (s *SMBStorageTestSuite) TestPortDefaults() {
-	config := Config{
-		Host:     "fileserver.example.com",
-		Share:    "gohoarder",
-		Username: "testuser",
-		Password: "testpass",
-	}
-
-	storage, _ := New(config)
-	if storage != nil {
-		s.Equal(445, storage.config.Port) // Default SMB port
-	}
-}
-
 func (s *SMBStorageTestSuite) TestClose() {
-	// Create a storage instance (will fail to connect but that's ok)
-	config := Config{
+	storage, err := New(Config{
 		Host:     "fileserver.example.com",
 		Share:    "gohoarder",
 		Username: "testuser",
 		Password: "testpass",
-	}
-
-	storage, _ := New(config)
-	if storage != nil {
-		// Close should not panic
-		err := storage.Close()
-		s.NoError(err)
-	}
+	})
+	s.Require().NoError(err)
+	s.NoError(storage.Close())
 }
 
 func (s *SMBStorageTestSuite) TestConnectionPoolChannel() {
@@ -313,16 +268,7 @@ func (s *SMBStorageTestSuite) TestConnectionPoolChannel() {
 		PoolSize: 10,
 	}
 
-	storage, _ := New(config)
-	if storage != nil {
-		// Verify pool channel capacity
-		s.NotNil(storage.connPool)
-		s.Equal(10, cap(storage.connPool))
-	}
-}
-
-func (s *SMBStorageTestSuite) TestSMBConnectionStruct() {
-	// Verify smbConnection structure exists and has required fields
-	conn := &smbConnection{}
-	s.NotNil(conn)
+	storage, err := New(config)
+	s.Require().NoError(err)
+	s.Equal(10, cap(storage.connPool))
 }

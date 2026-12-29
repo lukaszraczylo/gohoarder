@@ -47,7 +47,6 @@ func (a *App) handlePrewarmingPackage(c fiber.Ctx) error {
 		})
 	}
 
-	// Validate request
 	if req.Registry == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "registry is required",

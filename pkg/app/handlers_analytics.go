@@ -12,7 +12,6 @@ import (
 func (a *App) handleAnalyticsTopPackages(c fiber.Ctx) error {
 	c.Set("Content-Type", "application/json")
 
-	// Get limit from query params (default: 10)
 	limit := 10
 	if limitStr := c.Query("limit"); limitStr != "" {
 		if parsedLimit, err := strconv.Atoi(limitStr); err == nil && parsedLimit > 0 {
@@ -43,7 +42,6 @@ type trendingPackage struct {
 func (a *App) handleAnalyticsTrendingPackages(c fiber.Ctx) error {
 	c.Set("Content-Type", "application/json")
 
-	// Get limit from query params (default: 10)
 	limit := 10
 	if limitStr := c.Query("limit"); limitStr != "" {
 		if parsedLimit, err := strconv.Atoi(limitStr); err == nil && parsedLimit > 0 {
@@ -157,7 +155,6 @@ func (a *App) handleAnalyticsSearch(c fiber.Ctx) error {
 		})
 	}
 
-	// Get limit from query params (default: 20)
 	limit := 20
 	if limitStr := c.Query("limit"); limitStr != "" {
 		if parsedLimit, err := strconv.Atoi(limitStr); err == nil && parsedLimit > 0 {

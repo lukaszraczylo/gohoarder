@@ -26,14 +26,12 @@ func (a *App) handleGenerateAPIKey(c fiber.Ctx) error {
 		})
 	}
 
-	// Validate request
 	if req.Name == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "name is required",
 		})
 	}
 
-	// Parse role (default to readonly if not specified)
 	var role auth.Role
 	switch req.Role {
 	case "admin":
@@ -48,14 +46,12 @@ func (a *App) handleGenerateAPIKey(c fiber.Ctx) error {
 		})
 	}
 
-	// Calculate expiration
 	var expiresIn *time.Duration
 	if req.ExpiresInMin != nil {
 		duration := time.Duration(*req.ExpiresInMin) * time.Minute
 		expiresIn = &duration
 	}
 
-	// Generate key
 	apiKey, rawKey, err := a.authManager.GenerateAPIKey(req.Name, role, expiresIn)
 	if err != nil {
 		log.Error().Err(err).Str("name", req.Name).Msg("Failed to generate API key")
@@ -70,7 +66,7 @@ func (a *App) handleGenerateAPIKey(c fiber.Ctx) error {
 		Str("role", string(apiKey.Role)).
 		Msg("API key generated")
 
-	// Return the key info and raw key (only time it's shown!)
+	// The only response that carries the raw key.
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
 		"key":     rawKey, // IMPORTANT: This is the only time the raw key is shown
 		"key_id":  apiKey.ID,
@@ -87,7 +83,6 @@ func (a *App) handleListAPIKeys(c fiber.Ctx) error {
 
 	keys := a.authManager.ListAPIKeys()
 
-	// Convert to response format (excluding hashed keys)
 	response := make([]fiber.Map, len(keys))
 	for i, key := range keys {
 		response[i] = fiber.Map{

@@ -23,7 +23,6 @@ func (a *App) handleVulnerabilities(c fiber.Ctx) error {
 
 	ctx := c.Context()
 
-	// Parse path: /api/packages/{registry}/{name}/{version}/vulnerabilities
 	path := strings.TrimPrefix(c.Path(), "/api/packages/")
 	path = strings.TrimSuffix(path, "/vulnerabilities")
 	parts := strings.Split(path, "/")
@@ -49,14 +48,12 @@ func (a *App) handleVulnerabilities(c fiber.Ctx) error {
 		releaseVersion = pkg.ReleaseVersion
 	}
 
-	// Get scan result from metadata store
 	scanResult, err := a.metadata.GetScanResult(ctx, registry, key, version)
 	if err != nil {
 		if pkgErr != nil {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "package not found"})
 		}
 
-		// Package exists but not scanned yet
 		return c.Status(fiber.StatusOK).JSON(fiber.Map{
 			"package": fiber.Map{
 				"registry":        registry,
@@ -75,7 +72,6 @@ func (a *App) handleVulnerabilities(c fiber.Ctx) error {
 		})
 	}
 
-	// Get active bypasses to show which vulnerabilities are bypassed
 	bypasses, err := a.metadata.GetActiveCVEBypasses(ctx)
 	if err != nil {
 		log.Warn().Err(err).Msg("Failed to get CVE bypasses")
@@ -101,14 +97,12 @@ func (a *App) handleVulnerabilities(c fiber.Ctx) error {
 	bypassedCVEs := make(map[string]*metadata.CVEBypass)
 	for _, bypass := range bypasses {
 		if bypass.Type == metadata.BypassTypeCVE && bypass.Active {
-			// Check if bypass applies to this package
 			if bypass.AppliesTo == "" || bypass.AppliesTo == packageKey || bypass.AppliesTo == packageKeyNoVersion || (releaseKey != "" && bypass.AppliesTo == releaseKey) {
 				bypassedCVEs[strings.ToUpper(bypass.Target)] = bypass
 			}
 		}
 	}
 
-	// Enrich vulnerabilities with bypass information
 	enrichedVulns := make([]map[string]interface{}, 0, len(scanResult.Vulnerabilities))
 	severityCounts := make(map[string]int)
 
@@ -116,7 +110,6 @@ func (a *App) handleVulnerabilities(c fiber.Ctx) error {
 		bypassed := false
 		var bypassInfo map[string]interface{}
 
-		// Check if this CVE is bypassed
 		if bypass, ok := metadata.BypassFor(bypassedCVEs, vuln); ok {
 			bypassed = true
 			bypassInfo = map[string]interface{}{
@@ -126,7 +119,6 @@ func (a *App) handleVulnerabilities(c fiber.Ctx) error {
 				"expires_at": bypass.ExpiresAt,
 			}
 		} else {
-			// Count non-bypassed vulnerabilities by severity
 			severityCounts[metadata.NormalizeSeverity(vuln.Severity)]++
 		}
 
@@ -149,7 +141,6 @@ func (a *App) handleVulnerabilities(c fiber.Ctx) error {
 		enrichedVulns = append(enrichedVulns, enrichedVuln)
 	}
 
-	// Build response
 	response := fiber.Map{
 		"package": fiber.Map{
 			"registry":        registry,

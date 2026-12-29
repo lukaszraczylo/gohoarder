@@ -22,7 +22,6 @@ const (
 // the Authorization header has the wrong shape.
 func extractAPIKey(c fiber.Ctx) (string, bool) {
 	if h := strings.TrimSpace(c.Get("Authorization")); h != "" {
-		// Expect: "Bearer <token>". Be tolerant of casing on the scheme.
 		parts := strings.SplitN(h, " ", 2)
 		if len(parts) == 2 && strings.EqualFold(parts[0], "bearer") {
 			token := strings.TrimSpace(parts[1])

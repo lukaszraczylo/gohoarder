@@ -26,17 +26,11 @@ type Config struct {
 	BcryptCost int
 }
 
-// Manager handles authentication and authorization.
+// Manager issues, validates and revokes API keys.
 //
-// Persistence model:
-//   - All keys live in an in-memory map keyed by APIKey.ID for O(1) revoke
-//     and fast bcrypt iteration during validation.
-//   - When a metadata.MetadataStore is wired in via NewWithStore, mutations
-//     (Generate, Revoke) are mirrored to the store synchronously and
-//     LastUsedAt updates are flushed asynchronously to avoid blocking the
-//     hot validation path on a DB round-trip.
-//   - When the store is nil, Manager is purely in-memory (back-compat for
-//     tests and unconfigured deployments).
+// Keys are held in memory by APIKey.ID, so a key that carries its id costs one bcrypt compare. With a
+// store (NewWithStore), GenerateAPIKey and RevokeAPIKey write to it synchronously and LastUsedAt is
+// flushed asynchronously. With a nil store the Manager is in-memory only.
 type Manager struct {
 	keys   map[string]*APIKey
 	store  metadata.MetadataStore
@@ -68,9 +62,7 @@ const (
 	RoleAdmin     Role = "admin"
 )
 
-// Persistent role identifiers stored in metadata.APIKey.Role. Different from
-// the in-memory Role values for backward compatibility with existing API
-// surfaces while matching the storage schema described in the spec.
+// Role identifiers as persisted in metadata.APIKey.Role. They differ from the Role values of the API.
 const (
 	storedRoleReadOnly  = "read_only"
 	storedRoleReadWrite = "read_write"
@@ -97,8 +89,7 @@ func New() *Manager {
 	return NewWithStore(Config{}, nil)
 }
 
-// NewWithStore creates a Manager backed by an optional metadata store.
-// Pass store=nil for purely in-memory mode (tests, ephemeral setups).
+// NewWithStore creates a Manager backed by an optional metadata store; nil means in-memory only.
 func NewWithStore(cfg Config, store metadata.MetadataStore) *Manager {
 	if cfg.BcryptCost == 0 {
 		cfg.BcryptCost = bcrypt.DefaultCost
@@ -110,9 +101,8 @@ func NewWithStore(cfg Config, store metadata.MetadataStore) *Manager {
 	}
 }
 
-// Load pulls all non-revoked keys from the store into the in-memory map.
-// Safe to call multiple times: it replaces the in-memory snapshot.
-// No-op when store is nil or returns ErrNotImplemented.
+// Load replaces the in-memory keys with the non-revoked keys of the store. No-op when the store is nil
+// or returns ErrNotImplemented.
 func (m *Manager) Load(ctx context.Context) error {
 	if m.store == nil {
 		return nil
@@ -149,7 +139,6 @@ func (m *Manager) Load(ctx context.Context) error {
 // is propagated; we never return a key the caller cannot actually use after
 // a restart.
 func (m *Manager) GenerateAPIKey(name string, role Role, expiresIn *time.Duration) (*APIKey, string, error) {
-	// Generate random key
 	keyBytes := make([]byte, 32)
 	if _, err := rand.Read(keyBytes); err != nil {
 		return nil, "", errors.Wrap(err, errors.ErrCodeInternalServer, "failed to generate random key")
@@ -159,7 +148,6 @@ func (m *Manager) GenerateAPIKey(name string, role Role, expiresIn *time.Duratio
 	id := keyPrefix + generateID()
 	rawKey := id + keySeparator + secret
 
-	// Hash the key with the configured cost.
 	hashedKey, err := bcrypt.GenerateFromPassword([]byte(secret), m.cfg.BcryptCost)
 	if err != nil {
 		return nil, "", errors.Wrap(err, errors.ErrCodeInternalServer, "failed to hash key")
@@ -189,7 +177,6 @@ func (m *Manager) GenerateAPIKey(name string, role Role, expiresIn *time.Duratio
 		stored := memoryToStored(apiKey)
 		if err := m.store.SaveAPIKey(context.Background(), stored); err != nil {
 			if !stderrors.Is(err, metadata.ErrNotImplemented) {
-				// Rollback in-memory insert so caller sees a consistent failure.
 				m.mu.Lock()
 				delete(m.keys, apiKey.ID)
 				m.mu.Unlock()
@@ -362,9 +349,8 @@ func (m *Manager) RevokeAPIKey(keyID string) error {
 		stored.Revoked = true
 		if err := m.store.SaveAPIKey(context.Background(), stored); err != nil {
 			if !stderrors.Is(err, metadata.ErrNotImplemented) {
-				// Rollback: re-add to memory so subsequent validation still
-				// sees it (rather than silently leaving a window where the
-				// key works in-memory only on this replica).
+				// Restore the key: the store still holds it as active, so a failed revocation must not look done
+				// on this replica only.
 				m.mu.Lock()
 				m.keys[keyID] = existing
 				m.mu.Unlock()
@@ -411,7 +397,6 @@ func (k *APIKey) HasPermission(permission Permission) bool {
 	return false
 }
 
-// getPermissionsForRole returns permissions for a role
 func getPermissionsForRole(role Role) []Permission {
 	switch role {
 	case RoleReadOnly:
@@ -518,7 +503,7 @@ func storedToRole(s string) Role {
 	case storedRoleReadOnly:
 		return RoleReadOnly
 	}
-	// Tolerate legacy in-memory values that may have been persisted.
+	// The store may also hold the API Role values (for example "readonly").
 	switch Role(s) {
 	case RoleAdmin, RoleReadWrite, RoleReadOnly:
 		return Role(s)

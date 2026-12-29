@@ -14,21 +14,17 @@ func NewCredentialExtractor() *CredentialExtractor {
 	return &CredentialExtractor{}
 }
 
-// Extract extracts authentication credentials from an HTTP request
-// Returns the full Authorization header value or constructed auth string
+// Extract returns the Authorization header, or a Basic value built from URL-style basic auth, or "".
 func (e *CredentialExtractor) Extract(r *http.Request) string {
-	// Try Authorization header first (most common)
 	if auth := r.Header.Get("Authorization"); auth != "" {
 		return auth
 	}
 
-	// Try Basic auth from URL (for PyPI compatibility)
 	if username, password, ok := r.BasicAuth(); ok {
 		auth := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
 		return "Basic " + auth
 	}
 
-	// No credentials found
 	return ""
 }
 
@@ -54,7 +50,6 @@ func (e *CredentialExtractor) ExtractToken(r *http.Request) string {
 		return ""
 	}
 
-	// Remove scheme prefix
 	auth = strings.TrimPrefix(auth, "Bearer ")
 	auth = strings.TrimPrefix(auth, "Token ")
 	auth = strings.TrimPrefix(auth, "Basic ")

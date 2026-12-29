@@ -21,18 +21,12 @@ const BootstrapAdminEnvVar = "GOHOARDER_BOOTSTRAP_ADMIN_KEY"
 // bootstrap-origin credentials.
 const bootstrapProject = "bootstrap"
 
-// BootstrapAdminFromEnv creates an initial admin API key from the
-// GOHOARDER_BOOTSTRAP_ADMIN_KEY environment variable when no admin key
-// already exists in the store.
+// BootstrapAdminFromEnv creates an admin API key from GOHOARDER_BOOTSTRAP_ADMIN_KEY. It does nothing
+// when the variable is empty, the store is nil or does not persist keys, or a non-revoked admin key
+// exists.
 //
-// Behaviour matrix:
-//   - env unset/empty            -> no-op, nil
-//   - store nil                  -> no-op, nil (caller must provide a store)
-//   - store has any non-revoked
-//     admin key                  -> log and return nil (idempotent)
-//   - else                       -> bcrypt-hash env value, persist as admin
-//
-// The env var holds the RAW key the operator wants to use; we hash it with
+// The variable holds the raw key; only its bcrypt hash is stored (cost cfg.BcryptCost). The operator
+// removes the variable after the first boot.
 // the configured bcrypt cost (default DefaultCost) before storing. The
 // operator is expected to clear the env var after first successful boot.
 func BootstrapAdminFromEnv(ctx context.Context, store metadata.MetadataStore, cfg Config) error {
@@ -50,7 +44,6 @@ func BootstrapAdminFromEnv(ctx context.Context, store metadata.MetadataStore, cf
 		cost = bcrypt.DefaultCost
 	}
 
-	// Idempotency: if any non-revoked admin already exists, skip.
 	existing, err := store.ListAPIKeys(ctx)
 	if err != nil {
 		if stderrors.Is(err, metadata.ErrNotImplemented) {

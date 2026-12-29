@@ -11,11 +11,9 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// requireAdmin middleware checks for admin authentication. It accepts the API
-// key via either the Authorization Bearer header or the X-API-Key header
-// (shared extractAPIKey), so admin clients are not limited to the bearer form.
+// requireAdmin admits a key that has the admin role or the bypass management permission, sent as a
+// Bearer token or X-API-Key.
 func (a *App) requireAdmin(c fiber.Ctx) error {
-	// Get API key from Authorization or X-API-Key header
 	apiKey, ok := extractAPIKey(c)
 	if !ok {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
@@ -23,7 +21,6 @@ func (a *App) requireAdmin(c fiber.Ctx) error {
 		})
 	}
 
-	// Validate API key
 	key, err := a.authManager.ValidateAPIKey(c.Context(), apiKey)
 	if err != nil {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
@@ -31,14 +28,12 @@ func (a *App) requireAdmin(c fiber.Ctx) error {
 		})
 	}
 
-	// Check if user has admin role or bypass management permission
 	if key.Role != auth.RoleAdmin && !key.HasPermission(auth.PermissionManageBypasses) {
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
 			"error": "insufficient permissions, admin role required",
 		})
 	}
 
-	// Continue to next handler
 	return c.Next()
 }
 
@@ -50,7 +45,6 @@ func (a *App) handleAdminBypasses(c fiber.Ctx) error {
 		return c.SendStatus(fiber.StatusOK)
 	}
 
-	// Check if there's an ID parameter
 	id := c.Params("id")
 
 	switch c.Method() {
@@ -74,7 +68,6 @@ func (a *App) handleAdminBypasses(c fiber.Ctx) error {
 func (a *App) handleListBypasses(c fiber.Ctx) error {
 	ctx := c.Context()
 
-	// Parse query parameters
 	includeExpired := c.Query("include_expired") == "true"
 	activeOnly := c.Query("active_only") == "true"
 	bypassType := metadata.BypassType(c.Query("type"))
@@ -117,7 +110,6 @@ func (a *App) handleCreateBypass(c fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid JSON in request body"})
 	}
 
-	// Validate request
 	if req.Type != metadata.BypassTypeCVE && req.Type != metadata.BypassTypePackage {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "type must be 'cve' or 'package'"})
 	}
@@ -138,7 +130,6 @@ func (a *App) handleCreateBypass(c fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "expires_in_hours must be greater than 0"})
 	}
 
-	// Create bypass
 	now := time.Now()
 	expiresAt := now.Add(time.Duration(req.ExpiresInHours) * time.Hour)
 
@@ -155,7 +146,6 @@ func (a *App) handleCreateBypass(c fiber.Ctx) error {
 		Active:         true,
 	}
 
-	// Save to database
 	if err := a.metadata.SaveCVEBypass(ctx, bypass); err != nil {
 		log.Error().Err(err).Msg("Failed to save CVE bypass")
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to create bypass"})
@@ -179,14 +169,12 @@ func (a *App) handleCreateBypass(c fiber.Ctx) error {
 func (a *App) handleGetBypass(c fiber.Ctx) error {
 	ctx := c.Context()
 
-	// Extract ID from parameter
 	bypassID := c.Params("id")
 
 	if bypassID == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "bypass ID is required"})
 	}
 
-	// Get all bypasses and find the one with matching ID
 	bypasses, err := a.metadata.ListCVEBypasses(ctx, &metadata.BypassListOptions{
 		IncludeExpired: true,
 	})
@@ -217,7 +205,6 @@ type UpdateBypassRequest struct {
 func (a *App) handleUpdateBypass(c fiber.Ctx) error {
 	ctx := c.Context()
 
-	// Extract ID from parameter
 	bypassID := c.Params("id")
 
 	if bypassID == "" {
@@ -229,7 +216,6 @@ func (a *App) handleUpdateBypass(c fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid JSON in request body"})
 	}
 
-	// Get current bypass
 	bypasses, err := a.metadata.ListCVEBypasses(ctx, &metadata.BypassListOptions{
 		IncludeExpired: true,
 	})
@@ -250,7 +236,6 @@ func (a *App) handleUpdateBypass(c fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "bypass not found"})
 	}
 
-	// Update fields
 	if req.Active != nil {
 		currentBypass.Active = *req.Active
 	}
@@ -263,7 +248,6 @@ func (a *App) handleUpdateBypass(c fiber.Ctx) error {
 		currentBypass.ExpiresAt = time.Now().Add(time.Duration(req.ExpiresInHours) * time.Hour)
 	}
 
-	// Save updated bypass
 	if err := a.metadata.SaveCVEBypass(ctx, currentBypass); err != nil {
 		log.Error().Err(err).Msg("Failed to update bypass")
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to update bypass"})
@@ -284,14 +268,12 @@ func (a *App) handleUpdateBypass(c fiber.Ctx) error {
 func (a *App) handleDeleteBypass(c fiber.Ctx) error {
 	ctx := c.Context()
 
-	// Extract ID from parameter
 	bypassID := c.Params("id")
 
 	if bypassID == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "bypass ID is required"})
 	}
 
-	// Delete bypass
 	if err := a.metadata.DeleteCVEBypass(ctx, bypassID); err != nil {
 		if appErr, ok := err.(*errors.Error); ok && appErr.Code == errors.ErrCodeNotFound {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "bypass not found"})

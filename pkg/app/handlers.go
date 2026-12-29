@@ -25,7 +25,6 @@ func (a *App) handlePackages(c fiber.Ctx) error {
 		return c.SendStatus(fiber.StatusOK)
 	}
 
-	// Check if this is a vulnerability endpoint request
 	if strings.HasSuffix(c.Path(), "/vulnerabilities") {
 		return a.handleVulnerabilities(c)
 	}
@@ -297,9 +296,6 @@ func (a *App) handleListPackages(c fiber.Ctx) error {
 func (a *App) handleDeletePackage(c fiber.Ctx) error {
 	ctx := c.Context()
 
-	// Parse path: /api/packages/{registry}/{name}/{version}
-	// For Go packages, name can contain slashes (e.g., github.com/user/repo)
-	// Version is always the last segment
 	path := strings.TrimPrefix(c.Path(), "/api/packages/")
 	parts := strings.Split(path, "/")
 	if len(parts) < 3 {
@@ -312,13 +308,11 @@ func (a *App) handleDeletePackage(c fiber.Ctx) error {
 	version := parts[len(parts)-1]
 	name := strings.Join(parts[1:len(parts)-1], "/")
 
-	// For Go packages, we need to find and delete all cache entries (.info, .mod, .zip)
-	// For other registries, we can delete directly
+	// Go stores one row per cache file (.info, .mod, .zip), so delete all of them.
 	var deletedCount int
 	var lastErr error
 
 	if registry == "go" {
-		// List all packages matching the base name and version
 		allPackages, err := a.metadata.ListPackages(ctx, &metadata.ListOptions{
 			Registry:   registry,
 			NamePrefix: name,
@@ -335,13 +329,11 @@ func (a *App) handleDeletePackage(c fiber.Ctx) error {
 			Int("total_packages", len(allPackages)).
 			Msg("Searching for packages to delete")
 
-		// Find and delete all entries for this package
 		for _, pkg := range allPackages {
 			if pkg.Registry != registry || pkg.Version != version {
 				continue
 			}
 
-			// Check if this package name matches (either exact or with /@v/ suffix)
 			cleanName := pkg.Name
 			if idx := strings.Index(cleanName, "/@v/"); idx != -1 {
 				cleanName = cleanName[:idx]
@@ -386,7 +378,6 @@ func (a *App) handleDeletePackage(c fiber.Ctx) error {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to delete package"})
 		}
 	} else {
-		// For NPM and PyPI, delete directly
 		if err := a.cache.Delete(ctx, registry, name, version); err != nil {
 			var appErr *apperrors.Error
 			if stderrors.As(err, &appErr) && appErr.Code == apperrors.ErrCodeNotFound {
@@ -403,14 +394,12 @@ func (a *App) handleDeletePackage(c fiber.Ctx) error {
 		deletedCount = 1
 	}
 
-	// Broadcast event via WebSocket
 	a.wsServer.Broadcast(websocket.EventPackageDeleted, map[string]interface{}{
 		"registry": registry,
 		"name":     name,
 		"version":  version,
 	})
 
-	// Success response
 	response := map[string]interface{}{
 		"deleted": true,
 		"package": map[string]string{
@@ -420,7 +409,6 @@ func (a *App) handleDeletePackage(c fiber.Ctx) error {
 		},
 	}
 
-	// For Go packages, include count of deleted variants
 	if registry == "go" {
 		response["deleted_count"] = deletedCount
 	}
@@ -442,7 +430,6 @@ func (a *App) handleStats(c fiber.Ctx) error {
 
 	ctx := c.Context()
 
-	// Get cache statistics for all registries from database
 	cacheStats, err := a.cache.GetStats(ctx, "")
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to get cache stats")
@@ -468,7 +455,6 @@ func (a *App) handleStats(c fiber.Ctx) error {
 		log.Error().Err(err).Msg("Failed to judge scanned packages")
 	}
 
-	// Combine statistics using database stats for accuracy
 	stats := map[string]interface{}{
 		"total_packages":      cacheStats.TotalPackages,
 		"total_downloads":     cacheStats.TotalDownloads,
@@ -485,7 +471,6 @@ func (a *App) handleStats(c fiber.Ctx) error {
 		"bypassed_packages":   bypassedCount,
 	}
 
-	// Convert registry stats to interface map
 	registries := make(map[string]interface{})
 	for registry, regStats := range registryStats {
 		registries[registry] = regStats
@@ -512,11 +497,9 @@ func (a *App) handleTimeSeriesStats(c fiber.Ctx) error {
 
 	ctx := c.Context()
 
-	// Get query parameters
 	period := c.Query("period", "1day") // Default to 1 day
 	registry := c.Query("registry")     // Optional registry filter
 
-	// Validate period
 	validPeriods := map[string]bool{"1h": true, "1day": true, "7day": true, "30day": true}
 	if !validPeriods[period] {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -524,7 +507,6 @@ func (a *App) handleTimeSeriesStats(c fiber.Ctx) error {
 		})
 	}
 
-	// Get time-series stats
 	stats, err := a.metadata.GetTimeSeriesStats(ctx, period, registry)
 	if err != nil {
 		log.Error().Err(err).Str("period", period).Str("registry", registry).Msg("Failed to get time-series stats")
@@ -549,7 +531,6 @@ func (a *App) handleConfig(c fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "method not allowed"})
 	}
 
-	// Build server URL from request
 	scheme := "http"
 	if c.Protocol() == "https" {
 		scheme = "https"

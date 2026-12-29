@@ -64,19 +64,15 @@ type App struct {
 	cdnMiddleware   *cdn.Middleware
 }
 
-// New creates a new application instance.
-// The local receiver is named "a" to avoid shadowing the package name "app".
 func New(cfg *config.Config) (*App, error) {
 	a := &App{
 		config: cfg,
 	}
 
-	// Initialize components
 	if err := a.initializeComponents(); err != nil {
 		return nil, err
 	}
 
-	// Setup HTTP server and routes
 	if err := a.setupServer(); err != nil {
 		return nil, err
 	}
@@ -88,7 +84,6 @@ func New(cfg *config.Config) (*App, error) {
 func (a *App) initializeComponents() error {
 	var err error
 
-	// Initialize storage backend
 	log.Info().Str("backend", a.config.Storage.Backend).Msg("Initializing storage backend")
 	switch a.config.Storage.Backend {
 	case "filesystem":
@@ -117,8 +112,7 @@ func (a *App) initializeComponents() error {
 			PoolSize:     5, // Default connection pool size
 		})
 	case "nfs":
-		// SyncWrites defaults to true (durable). Pointer-bool lets operators
-		// opt out via explicit `sync_writes: false` in config.
+		// Durable by default; `sync_writes: false` opts out.
 		syncWrites := true
 		if a.config.Storage.NFS.SyncWrites != nil {
 			syncWrites = *a.config.Storage.NFS.SyncWrites
@@ -138,11 +132,9 @@ func (a *App) initializeComponents() error {
 		return fmt.Errorf("failed to initialize storage: %w", err)
 	}
 
-	// Initialize metadata store
 	log.Info().Str("backend", a.config.Metadata.Backend).Msg("Initializing metadata store")
 	switch a.config.Metadata.Backend {
 	case "sqlite":
-		// Use GORM for SQLite
 		a.metadata, err = metagorm.NewV2(metagorm.Config{
 			Driver:          "sqlite",
 			DSN:             metagorm.BuildSQLiteDSN(a.config.Metadata.SQLite.Path, a.config.Metadata.SQLite.WALMode),
@@ -153,7 +145,6 @@ func (a *App) initializeComponents() error {
 		})
 
 	case "postgresql", "postgres":
-		// Use GORM for PostgreSQL
 		dsn := metagorm.BuildPostgresDSN(
 			a.config.Metadata.PostgreSQL.Host,
 			a.config.Metadata.PostgreSQL.Port,
@@ -172,7 +163,6 @@ func (a *App) initializeComponents() error {
 		})
 
 	case "mysql", "mariadb":
-		// Use GORM for MySQL/MariaDB
 		dsn := metagorm.BuildMySQLDSN(
 			a.config.Metadata.MySQL.Host,
 			a.config.Metadata.MySQL.Port,
@@ -191,7 +181,6 @@ func (a *App) initializeComponents() error {
 		})
 
 	case "file":
-		// Keep file backend as-is for file-based metadata
 		a.metadata, err = metafile.New(metafile.Config{
 			Path: a.config.Metadata.Connection,
 		})
@@ -209,7 +198,7 @@ func (a *App) initializeComponents() error {
 		return fmt.Errorf("failed to initialize metadata: %w", err)
 	}
 
-	// Initialize scanner manager first (before cache)
+	// Created before the cache, which calls it.
 	log.Info().Msg("Initializing security scanner")
 	a.scanManager, err = scanner.New(a.config.Security, a.metadata)
 	if err != nil {
@@ -220,16 +209,14 @@ func (a *App) initializeComponents() error {
 		setter.SetBlockedCounter(a.countBlocked)
 	}
 
-	// Initialize analytics engine first (needed by cache)
+	// Created before the cache, which calls it.
 	log.Info().Msg("Initializing analytics engine")
 	a.analyticsEngine = analytics.NewEngine(analytics.Config{
 		MaxEvents:     10000,
 		FlushInterval: 5 * time.Minute,
 	})
 
-	// Initialize cache manager with scanner and analytics. MaxPackageSize is
-	// taken from Security.Scanners.Static (the static analyser already exposes
-	// this knob and it doubles as a cache hard cap).
+	// The static scanner's MaxPackageSize also caps what the cache accepts.
 	log.Info().Msg("Initializing cache manager")
 	cleanupInterval := a.config.Cache.CleanupInterval
 	if cleanupInterval == 0 {
@@ -255,10 +242,8 @@ func (a *App) initializeComponents() error {
 	}
 	a.migrateLegacyPyPIRecords(context.Background())
 
-	// Initialize network client. Pull values from cfg.Network where set;
-	// fall back to existing literals so unset fields preserve current
-	// behaviour. cfg.Network.* uses different semantic names (per-IP rate,
-	// retry struct, etc.) so we map explicitly rather than blindly assign.
+	// Unset network settings fall back to the values below; cfg.Network names differ from network.Config,
+	// so each field is mapped by hand.
 	log.Info().Msg("Initializing network client")
 	netTimeout := a.config.Network.ReadTimeout
 	if netTimeout == 0 {
@@ -303,9 +288,6 @@ func (a *App) initializeComponents() error {
 		UserAgent: "GoHoarder/1.0",
 	})
 
-	// Initialize authentication manager. NewWithStore persists keys via the
-	// metadata layer; Load hydrates the in-memory cache from prior state.
-	// Bootstrap creates an admin from env on first boot when no admin exists.
 	log.Info().Msg("Initializing authentication manager")
 	authCfg := auth.Config{BcryptCost: a.config.Auth.BcryptCost}
 	a.authManager = auth.NewWithStore(authCfg, a.metadata)
@@ -317,7 +299,6 @@ func (a *App) initializeComponents() error {
 	bootCancel()
 	loadCtx, loadCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	if err := a.authManager.Load(loadCtx); err != nil {
-		// Empty key set is recoverable: log and continue rather than fail boot.
 		log.Warn().Err(err).Msg("Failed to load API keys from metadata store; starting with empty key set")
 	}
 	loadCancel()
@@ -334,7 +315,6 @@ func (a *App) initializeComponents() error {
 		)
 	}
 
-	// Initialize WebSocket server
 	log.Info().Msg("Initializing WebSocket server")
 	a.wsServer = websocket.NewServer(websocket.Config{
 		ReadBufferSize:  1024,
@@ -348,8 +328,6 @@ func (a *App) initializeComponents() error {
 	a.cache.SetBroadcaster(a.wsServer)
 	a.scanManager.SetBroadcaster(a.wsServer)
 
-	// Initialize pre-warming worker. Operator-controlled via cfg.Prewarming;
-	// defaults are baked into config.Default() so unset fields stay sane.
 	log.Info().Msg("Initializing pre-warming worker")
 	a.prewarmFetcher = prewarming.NewProxyFetcher()
 	a.prewarmWorker = prewarming.NewWorker(prewarming.Config{
@@ -361,7 +339,6 @@ func (a *App) initializeComponents() error {
 		Fetcher:       a.prewarmFetcher,
 	})
 
-	// Initialize CDN middleware
 	log.Info().Msg("Initializing CDN middleware")
 	a.cdnMiddleware = cdn.NewMiddleware(cdn.Config{
 		DefaultCacheControl: cdn.CacheControl{
@@ -373,7 +350,6 @@ func (a *App) initializeComponents() error {
 		EnableVary: true,
 	})
 
-	// Initialize health checker
 	a.healthChecker = health.New()
 	a.healthChecker.AddCheck("storage", func(ctx context.Context) (health.Status, string) {
 		if err := a.storage.Health(ctx); err != nil {
@@ -393,8 +369,8 @@ func (a *App) initializeComponents() error {
 	a.healthChecker.AddCheck("scanner", func(ctx context.Context) (health.Status, string) {
 		if a.config.Security.Enabled {
 			if err := a.scanManager.Health(ctx); err != nil {
-				// Scanner failures (e.g., API rate limits) shouldn't mark server as unhealthy
-				// Server can still serve cached packages, just can't scan new ones
+				// A failing scanner (for example an API rate limit) only degrades health: cached packages are
+				// still served.
 				return health.StatusDegraded, err.Error()
 			}
 		}
@@ -407,7 +383,6 @@ func (a *App) initializeComponents() error {
 
 // setupServer sets up the Fiber server and routes
 func (a *App) setupServer() error {
-	// Create Fiber app
 	a.app = fiber.New(fiber.Config{
 		ReadTimeout:    a.config.Server.ReadTimeout,
 		WriteTimeout:   a.config.Server.WriteTimeout,
@@ -416,9 +391,7 @@ func (a *App) setupServer() error {
 		AppName:        "GoHoarder v1.0",
 	})
 
-	// Auth middleware factories. Built once, reused on every gated route.
-	// When auth is disabled the variables stay nil and we skip wiring; routes
-	// are mounted bare to preserve backward-compatible public access.
+	// With auth disabled the middlewares stay nil and routes are mounted without them.
 	authEnabled := a.config.Auth.Enabled
 	var (
 		mwAuth     fiber.Handler
@@ -434,7 +407,7 @@ func (a *App) setupServer() error {
 
 	a.app.Use("/api", apiOriginGuard(a.config.Server.AllowedOrigins))
 
-	// Health endpoints — ALWAYS public (k8s liveness/readiness probes).
+	// Health endpoints are always public for liveness and readiness probes.
 	a.app.Get("/health", adaptor.HTTPHandlerFunc(a.healthChecker.HealthHandler()))
 	a.app.Get("/health/ready", adaptor.HTTPHandlerFunc(a.healthChecker.ReadyHandler()))
 
@@ -492,25 +465,20 @@ func (a *App) setupServer() error {
 		a.app.Get("/api/analytics/search", a.handleAnalyticsSearch)
 	}
 
-	// Admin endpoints (bypass management)
 	a.app.All("/api/admin/bypasses/:id?", a.requireAdmin, a.handleAdminBypasses)
 
-	// Admin endpoints (pre-warming)
 	a.app.Get("/api/admin/prewarming/status", a.requireAdmin, a.handlePrewarmingStatus)
 	a.app.Post("/api/admin/prewarming/trigger", a.requireAdmin, a.handlePrewarmingTrigger)
 	a.app.Post("/api/admin/prewarming/package", a.requireAdmin, a.handlePrewarmingPackage)
 
-	// Admin endpoints (forced rescan)
 	a.app.Post("/api/admin/rescan", a.requireAdmin, a.handleRescanTrigger)
 	a.app.Get("/api/admin/rescan/status", a.requireAdmin, a.handleRescanStatus)
 	a.app.Get("/api/admin/rescan/estimate", a.requireAdmin, a.handleRescanEstimate)
 
-	// Admin endpoints (API key management)
 	a.app.Post("/api/admin/keys", a.requireAdmin, a.handleGenerateAPIKey)
 	a.app.Get("/api/admin/keys", a.requireAdmin, a.handleListAPIKeys)
 	a.app.Delete("/api/admin/keys/:key_id", a.requireAdmin, a.handleRevokeAPIKey)
 
-	// Proxy handlers (adapted from net/http)
 	// Load git credentials if configured
 	var credStore *vcs.CredentialStore
 	if a.config.Handlers.Go.GitCredentialsFile != "" {
@@ -638,7 +606,6 @@ func (a *App) startWorkers(ctx context.Context) {
 	// Without the event loop the broadcast channel fills after 256 events and websocket clients never register.
 	a.wsServer.Start(ctx)
 
-	// Start download data aggregation worker (runs every hour)
 	go a.startAggregationWorker(ctx)
 
 	// Start periodic stats broadcaster (every 30s) so connected WS clients
@@ -655,16 +622,13 @@ func (a *App) startWorkers(ctx context.Context) {
 }
 
 func (a *App) Run() error {
-	// Cancellable worker context: aggregation + stats broadcaster goroutines
-	// watch ctx.Done() and exit, so Shutdown can stop them before closing
-	// the storage/metadata backends they touch.
+	// Shutdown cancels this context before it closes the storage and metadata that the workers use.
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancel = cancel
 	defer cancel()
 
 	a.startWorkers(ctx)
 
-	// Start Fiber server in goroutine. Branch on TLS to pick Listen vs ListenTLS.
 	errChan := make(chan error, 1)
 	go func() {
 		addr := net.JoinHostPort(a.config.Server.Host, strconv.Itoa(a.config.Server.Port))
@@ -686,15 +650,11 @@ func (a *App) Run() error {
 		}
 	}()
 
-	// Wait for interrupt signal
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 
 	select {
 	case err := <-errChan:
-		// Server failed to start or stopped unexpectedly. Cancel the worker
-		// contexts and run the same teardown Shutdown performs so background
-		// goroutines don't keep running against closed storage/metadata.
 		shutdownErr := a.Shutdown()
 		if shutdownErr != nil {
 			log.Error().Err(shutdownErr).Msg("Error during shutdown after server error")
@@ -706,7 +666,6 @@ func (a *App) Run() error {
 			Msg("Shutdown signal received")
 	}
 
-	// Graceful shutdown
 	return a.Shutdown()
 }
 
@@ -714,7 +673,6 @@ func (a *App) Run() error {
 func (a *App) Shutdown() error {
 	log.Info().Msg("Starting graceful shutdown")
 
-	// Stop Fiber server
 	if err := a.app.Shutdown(); err != nil {
 		log.Error().Err(err).Msg("Error shutting down Fiber server")
 	}
@@ -725,15 +683,12 @@ func (a *App) Shutdown() error {
 		a.cancel()
 	}
 
-	// Drain async auth writes (LastUsedAt updates) before closing metadata.
 	if a.authManager != nil {
 		a.authManager.Close()
 	}
 
-	// Stop pre-warming worker
 	a.prewarmWorker.Stop()
 
-	// Stop rescan worker if running
 	if a.rescanWorker != nil {
 		a.rescanWorker.Stop()
 	}
@@ -743,14 +698,10 @@ func (a *App) Shutdown() error {
 		a.scanManager.Stop()
 	}
 
-	// Close analytics engine
 	a.analyticsEngine.Close() // #nosec G104 -- Cleanup, error not critical
 
-	// Close cache manager. This stops the cache cleanup worker and closes the
-	// storage + metadata backends (a.cache is the sole owner of both, sharing
-	// the same pointers with the App). Calling Close on storage/metadata here
-	// instead of via a.cache.Close() would double-close and leave the cleanup
-	// worker running against closed backends.
+	// cache.Close stops the cleanup worker and closes storage and metadata; closing them here too would
+	// close them twice.
 	if a.cache != nil {
 		if err := a.cache.Close(); err != nil {
 			log.Error().Err(err).Msg("Error closing cache")
@@ -761,10 +712,7 @@ func (a *App) Shutdown() error {
 	return nil
 }
 
-// startStatsBroadcaster periodically pulls aggregate cache stats and pushes
-// them onto the WebSocket broadcast channel so connected dashboards see
-// live counters without polling. Lightweight: a single GetStats call every
-// 30s, drop-on-overflow at the WS layer.
+// startStatsBroadcaster pushes aggregate cache stats to WebSocket clients every 30s.
 func (a *App) startStatsBroadcaster(ctx context.Context) {
 	if a.wsServer == nil {
 		return
@@ -805,12 +753,10 @@ func (a *App) startStatsBroadcaster(ctx context.Context) {
 func (a *App) startAggregationWorker(ctx context.Context) {
 	log.Info().Msg("Starting download data aggregation worker (runs every hour)")
 
-	// Run immediately on startup
 	if err := a.metadata.AggregateDownloadData(ctx); err != nil {
 		log.Error().Err(err).Msg("Failed to run initial download data aggregation")
 	}
 
-	// Then run every hour
 	ticker := time.NewTicker(1 * time.Hour)
 	defer ticker.Stop()
 
@@ -852,8 +798,7 @@ func normalizeOriginHost(scheme, host string) (string, bool) {
 	if host == "" {
 		return "", false
 	}
-	// Split off a port, if present. url.Parse stores the full host; use
-	// net.SplitHostPort so IPv6 literals like [::1]:8080 are handled.
+	// net.SplitHostPort handles IPv6 literals such as [::1]:8080.
 	h := host
 	var port string
 	if hh, p, err := net.SplitHostPort(host); err == nil {
@@ -870,9 +815,7 @@ func normalizeOriginHost(scheme, host string) (string, bool) {
 	if port != "" && port == defaultPort {
 		return h, true
 	}
-	// Rebuild the host with the port (when present) for exact comparisons.
 	if port != "" {
-		// Reuse the original port form; net.JoinHostPort preserves IPv6 brackets.
 		return net.JoinHostPort(h, port), true
 	}
 	return h, true
@@ -895,7 +838,6 @@ func normalizeOriginHost(scheme, host string) (string, bool) {
 // We deliberately do NOT default to allow-all to avoid Cross-Site WebSocket
 // Hijacking (CSWSH).
 func buildCheckOrigin(allowed []string) func(*http.Request) bool {
-	// Pre-parse allowlist once.
 	type originRule struct {
 		scheme   string
 		host     string // exact normalized host:port (default port stripped), or "" if hostGlob is set
@@ -946,7 +888,6 @@ func buildCheckOrigin(allowed []string) func(*http.Request) bool {
 			return false
 		}
 
-		// Empty allowlist → same-origin only.
 		if len(rules) == 0 {
 			reqHost, ok := normalizeOriginHost(originScheme, r.Host)
 			if !ok {

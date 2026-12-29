@@ -9,11 +9,12 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/static"
 )
 
-// A page load sends Accept: text/html; a missing asset does not, and version segments such as v1.0.0 have dots.
-// Paths that belong to the server; an unknown one stays a 404 instead of the SPA shell.
+// Server routes: an unknown path under them stays a 404 instead of the SPA shell.
 var nonSPAPrefixes = []string{"/api/", "/go/", "/npm/", "/pypi/", "/ws"}
 
-// spaStatic serves dir and falls back to index.html for client-side routes, so reload and shared links work.
+// spaStatic serves dir and falls back to index.html for client-side routes. The fallback requires
+// Accept: text/html, which missing assets do not send; a dot in the path cannot tell them apart
+// because versions have dots.
 func spaStatic(dir string) fiber.Handler {
 	return static.New(dir, static.Config{
 		NotFoundHandler: func(c fiber.Ctx) error {

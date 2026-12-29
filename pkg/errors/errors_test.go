@@ -133,7 +133,6 @@ func (s *ErrorsTestSuite) TestUnwrap() {
 	s.Equal(cause, unwrapped)
 }
 
-// Benchmark tests
 func BenchmarkNewError(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		_ = New(ErrCodeNotFound, "test error")
@@ -148,7 +147,6 @@ func BenchmarkNewErrorWithDetails(b *testing.B) {
 	}
 }
 
-// Test edge cases
 func (s *ErrorsTestSuite) TestEdgeCases() {
 	s.Run("nil_error_wrap", func() {
 		wrapped := Wrap(nil, ErrCodeInternalServer, "test")

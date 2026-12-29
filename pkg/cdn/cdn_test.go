@@ -76,7 +76,6 @@ func (s *CDNMiddlewareTestSuite) TestETagConsistencyAcrossRequests() {
 
 	wrappedHandler := s.middleware.Handler(handler)
 
-	// First request to get ETag
 	req1 := httptest.NewRequest("GET", "/test", nil)
 	w1 := httptest.NewRecorder()
 	wrappedHandler.ServeHTTP(w1, req1)
@@ -84,7 +83,6 @@ func (s *CDNMiddlewareTestSuite) TestETagConsistencyAcrossRequests() {
 	s.NotEmpty(etag)
 	s.Equal(http.StatusOK, w1.Code)
 
-	// Verify ETag is consistent for same content
 	req2 := httptest.NewRequest("GET", "/test", nil)
 	w2 := httptest.NewRecorder()
 	wrappedHandler.ServeHTTP(w2, req2)
@@ -184,7 +182,6 @@ func (s *CDNMiddlewareTestSuite) TestCacheControlString() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			result := tt.cc.String()
-			// Check that all expected parts are in the result
 			for _, part := range splitCacheControl(tt.expected) {
 				s.Contains(result, part)
 			}
@@ -196,7 +193,7 @@ func (s *CDNMiddlewareTestSuite) TestGenerateETag() {
 	tests := []struct {
 		name     string
 		body     []byte
-		expected bool // true if ETag should be generated
+		expected bool
 	}{
 		{
 			name:     "non-empty body",
@@ -206,7 +203,7 @@ func (s *CDNMiddlewareTestSuite) TestGenerateETag() {
 		{
 			name:     "empty body",
 			body:     []byte{},
-			expected: true, // Empty body still generates ETag (MD5 of empty string)
+			expected: true, // the MD5 of an empty body is still a digest
 		},
 		{
 			name:     "nil body",
@@ -229,14 +226,12 @@ func (s *CDNMiddlewareTestSuite) TestGenerateETag() {
 }
 
 func (s *CDNMiddlewareTestSuite) TestETagConsistency() {
-	// Same content should produce same ETag
 	body := []byte("consistent content")
 	etag1 := s.middleware.generateETag(body)
 	etag2 := s.middleware.generateETag(body)
 
 	s.Equal(etag1, etag2)
 
-	// Different content should produce different ETag
 	body2 := []byte("different content")
 	etag3 := s.middleware.generateETag(body2)
 
@@ -278,7 +273,6 @@ func (s *CDNMiddlewareTestSuite) TestNoCacheFor5xxErrors() {
 	// 5xx errors should not have cache headers applied
 }
 
-// Helper function to split cache-control string
 func splitCacheControl(s string) []string {
 	var parts []string
 	current := ""

@@ -285,18 +285,15 @@ auth:
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			// Write config file
 			configPath := filepath.Join(s.tempDir, "config.yaml")
 			err := os.WriteFile(configPath, []byte(tt.configYAML), 0600)
 			s.Require().NoError(err)
 
-			// Set environment variables
 			for k, v := range tt.envVars {
 				_ = os.Setenv(k, v)  // #nosec G104 -- test setup, error not actionable
 				defer os.Unsetenv(k) //nolint:errcheck // test cleanup
 			}
 
-			// Load config
 			cfg, err := Load(configPath)
 
 			if tt.expectError {
@@ -313,13 +310,11 @@ auth:
 }
 
 func (s *ConfigTestSuite) TestLoadMissingFile() {
-	// Should return error when file explicitly specified but not found
 	cfg, err := Load("/nonexistent/path/to/config.yaml")
 	s.Error(err)
 	s.Nil(cfg)
 }
 
-// Benchmark tests
 func BenchmarkDefault(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		_ = Default()
@@ -334,7 +329,6 @@ func BenchmarkValidate(b *testing.B) {
 	}
 }
 
-// Table-driven edge cases
 func TestConfigEdgeCases(t *testing.T) {
 	tests := []struct {
 		config *Config
@@ -349,7 +343,7 @@ func TestConfigEdgeCases(t *testing.T) {
 		{
 			name:   "zero_ttl",
 			config: func() *Config { c := Default(); c.Cache.DefaultTTL = 0; return c }(),
-			valid:  true, // Zero is valid (no caching)
+			valid:  true, // zero is accepted
 		},
 		{
 			name:   "max_bcrypt_cost",

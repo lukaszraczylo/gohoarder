@@ -15,9 +15,7 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// newTestStorage builds an NFS Storage rooted at t.TempDir(). It also returns
-// a buffer capturing the logger output so detection-related tests can assert
-// on log lines without requiring a real NFS mount.
+// The returned buffer captures the log, so tests can check mount detection without an NFS mount.
 func newTestStorage(t *testing.T, syncWrites bool) (*Storage, *bytes.Buffer) {
 	t.Helper()
 	dir := t.TempDir()
@@ -25,7 +23,7 @@ func newTestStorage(t *testing.T, syncWrites bool) (*Storage, *bytes.Buffer) {
 	logger := zerolog.New(logBuf)
 	s, err := New(Config{
 		Path:       dir,
-		MaxSize:    1 << 20, // 1 MiB
+		MaxSize:    1 << 20,
 		SyncWrites: syncWrites,
 	}, logger)
 	if err != nil {
@@ -61,9 +59,7 @@ func TestNew_RejectsNonexistentPath(t *testing.T) {
 	}
 }
 
-// TestNew_LogsWarnOnNonNFSMount: on Linux the temp dir lives on a non-NFS fs,
-// so detection should fire and log a warn. On other OSes detection is skipped
-// and we just assert New succeeds.
+// Detection runs on Linux only; elsewhere the test only checks that New succeeds.
 func TestNew_LogsWarnOnNonNFSMount(t *testing.T) {
 	s, logBuf := newTestStorage(t, true)
 	if s == nil {
@@ -135,8 +131,6 @@ func TestRoundTrip_PutGetStatDelete(t *testing.T) {
 }
 
 func TestPut_NoSyncPath(t *testing.T) {
-	// Same flow as round-trip, but with SyncWrites=false to exercise the
-	// non-fsync branch.
 	s, _ := newTestStorage(t, false)
 	ctx := context.Background()
 	if err := s.Put(ctx, "no-sync.txt", strings.NewReader("data"), nil); err != nil {
@@ -223,12 +217,10 @@ func TestGetLocalPath(t *testing.T) {
 }
 
 func TestStorageBackend_InterfaceConformance(t *testing.T) {
-	// Compile-time check the wrapper satisfies the public interface.
 	var _ storage.StorageBackend = (*Storage)(nil)
 	var _ storage.LocalPathProvider = (*Storage)(nil)
 }
 
-// objsKeys is a small helper used in failure messages.
 func objsKeys(objs []storage.StorageObject) string {
 	keys := make([]string, 0, len(objs))
 	for _, o := range objs {

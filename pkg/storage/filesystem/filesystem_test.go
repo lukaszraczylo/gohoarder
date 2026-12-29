@@ -26,7 +26,7 @@ func (s *FilesystemStorageTestSuite) SetupTest() {
 	s.tempDir, err = os.MkdirTemp("", "gohoarder-test-*")
 	s.Require().NoError(err)
 
-	s.fs, err = New(s.tempDir, 1024*1024) // 1MB quota
+	s.fs, err = New(s.tempDir, 1024*1024) // 1 MiB
 	s.Require().NoError(err)
 }
 
@@ -43,7 +43,6 @@ func TestFilesystemStorageTestSuite(t *testing.T) {
 	suite.Run(t, new(FilesystemStorageTestSuite))
 }
 
-// Test Put operation
 func (s *FilesystemStorageTestSuite) TestPut() {
 	tests := []struct {
 		opts        *storage.PutOptions
@@ -86,7 +85,7 @@ func (s *FilesystemStorageTestSuite) TestPut() {
 			key:         "../../../etc/passwd",
 			data:        "malicious",
 			opts:        nil,
-			expectError: false, // Should be sanitized, not error
+			expectError: false, // sanitised, not rejected
 		},
 	}
 
@@ -101,7 +100,6 @@ func (s *FilesystemStorageTestSuite) TestPut() {
 				s.Error(err)
 			} else {
 				s.NoError(err)
-				// Verify file exists
 				exists, err := s.fs.Exists(ctx, tt.key)
 				s.NoError(err)
 				s.True(exists)
@@ -110,11 +108,9 @@ func (s *FilesystemStorageTestSuite) TestPut() {
 	}
 }
 
-// Test Get operation
 func (s *FilesystemStorageTestSuite) TestGet() {
 	ctx := context.Background()
 
-	// Setup: Put a test file
 	testData := "test content for retrieval"
 	err := s.fs.Put(ctx, "test/get.txt", strings.NewReader(testData), nil)
 	s.Require().NoError(err)
@@ -158,7 +154,6 @@ func (s *FilesystemStorageTestSuite) TestGet() {
 	}
 }
 
-// Test Delete operation
 func (s *FilesystemStorageTestSuite) TestDelete() {
 	ctx := context.Background()
 
@@ -184,20 +179,17 @@ func (s *FilesystemStorageTestSuite) TestDelete() {
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			// Setup
 			if tt.setupKey != "" {
 				err := s.fs.Put(ctx, tt.setupKey, strings.NewReader("to be deleted"), nil)
 				s.Require().NoError(err)
 			}
 
-			// Test delete
 			err := s.fs.Delete(ctx, tt.deleteKey)
 
 			if tt.expectError {
 				s.Error(err)
 			} else {
 				s.NoError(err)
-				// Verify file no longer exists
 				exists, err := s.fs.Exists(ctx, tt.deleteKey)
 				s.NoError(err)
 				s.False(exists)
@@ -206,11 +198,9 @@ func (s *FilesystemStorageTestSuite) TestDelete() {
 	}
 }
 
-// Test Exists operation
 func (s *FilesystemStorageTestSuite) TestExists() {
 	ctx := context.Background()
 
-	// Setup: Put a test file
 	err := s.fs.Put(ctx, "test/exists.txt", strings.NewReader("content"), nil)
 	s.Require().NoError(err)
 
@@ -240,11 +230,9 @@ func (s *FilesystemStorageTestSuite) TestExists() {
 	}
 }
 
-// Test List operation
 func (s *FilesystemStorageTestSuite) TestList() {
 	ctx := context.Background()
 
-	// Setup: Create multiple files
 	files := []string{
 		"packages/npm/react/17.0.1/package.json",
 		"packages/npm/react/17.0.2/package.json",
@@ -296,7 +284,6 @@ func (s *FilesystemStorageTestSuite) TestList() {
 			s.NoError(err)
 			s.Equal(tt.expectedCount, len(objects))
 
-			// Verify objects have required fields
 			for _, obj := range objects {
 				s.NotEmpty(obj.Key)
 				s.Greater(obj.Size, int64(0))
@@ -306,11 +293,9 @@ func (s *FilesystemStorageTestSuite) TestList() {
 	}
 }
 
-// Test Stat operation
 func (s *FilesystemStorageTestSuite) TestStat() {
 	ctx := context.Background()
 
-	// Setup: Put a test file
 	testData := "stat test content"
 	testKey := "test/stat.txt"
 	err := s.fs.Put(ctx, testKey, strings.NewReader(testData), nil)
@@ -351,11 +336,9 @@ func (s *FilesystemStorageTestSuite) TestStat() {
 	}
 }
 
-// Test Quota enforcement
 func (s *FilesystemStorageTestSuite) TestQuotaEnforcement() {
 	ctx := context.Background()
 
-	// Create a new filesystem with small quota (100 bytes)
 	smallQuotaDir, err := os.MkdirTemp("", "gohoarder-quota-*")
 	s.Require().NoError(err)
 	defer os.RemoveAll(smallQuotaDir)
@@ -364,16 +347,13 @@ func (s *FilesystemStorageTestSuite) TestQuotaEnforcement() {
 	s.Require().NoError(err)
 	defer smallFs.Close() // #nosec G104 -- Cleanup, error not critical
 
-	// First write should succeed
 	err = smallFs.Put(ctx, "file1.txt", strings.NewReader("small content"), nil)
 	s.NoError(err)
 
-	// Large write should fail due to quota
 	largeData := strings.Repeat("x", 200)
 	err = smallFs.Put(ctx, "large.txt", strings.NewReader(largeData), nil)
 	s.Error(err)
 
-	// Verify quota info
 	quotaInfo, err := smallFs.GetQuota(ctx)
 	s.NoError(err)
 	s.Equal(int64(100), quotaInfo.Limit)
@@ -381,11 +361,9 @@ func (s *FilesystemStorageTestSuite) TestQuotaEnforcement() {
 	s.LessOrEqual(quotaInfo.Used, quotaInfo.Limit)
 }
 
-// Test GetQuota operation
 func (s *FilesystemStorageTestSuite) TestGetQuota() {
 	ctx := context.Background()
 
-	// Put some files
 	err := s.fs.Put(ctx, "file1.txt", strings.NewReader("content1"), nil)
 	s.Require().NoError(err)
 	err = s.fs.Put(ctx, "file2.txt", strings.NewReader("content2"), nil)
@@ -400,24 +378,19 @@ func (s *FilesystemStorageTestSuite) TestGetQuota() {
 	s.Equal(quotaInfo.Limit, quotaInfo.Used+quotaInfo.Available)
 }
 
-// Test Health check
 func (s *FilesystemStorageTestSuite) TestHealth() {
 	ctx := context.Background()
 
-	// Healthy filesystem
 	err := s.fs.Health(ctx)
 	s.NoError(err)
 
-	// Unhealthy filesystem (removed directory)
 	badDir := filepath.Join(s.tempDir, "nonexistent")
 	badFs := &FilesystemStorage{basePath: badDir}
 	err = badFs.Health(ctx)
 	s.Error(err)
 }
 
-// Test Context cancellation
 func (s *FilesystemStorageTestSuite) TestContextCancellation() {
-	// Create cancelled context
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -476,7 +449,6 @@ func (s *FilesystemStorageTestSuite) TestContextCancellation() {
 	}
 }
 
-// Test concurrent access (race condition testing)
 func (s *FilesystemStorageTestSuite) TestConcurrentAccess() {
 	ctx := context.Background()
 	numGoroutines := 10
@@ -484,7 +456,6 @@ func (s *FilesystemStorageTestSuite) TestConcurrentAccess() {
 
 	var wg sync.WaitGroup
 
-	// Concurrent writes
 	for i := 0; i < numGoroutines; i++ {
 		wg.Add(1)
 		go func(id int) {
@@ -500,17 +471,14 @@ func (s *FilesystemStorageTestSuite) TestConcurrentAccess() {
 
 	wg.Wait()
 
-	// Verify all files exist
 	objects, err := s.fs.List(ctx, "concurrent", nil)
 	s.NoError(err)
 	s.Equal(numGoroutines*numOperations, len(objects))
 }
 
-// Test concurrent reads and writes
 func (s *FilesystemStorageTestSuite) TestConcurrentReadsAndWrites() {
 	ctx := context.Background()
 
-	// Setup: Create some initial files
 	for i := 0; i < 10; i++ {
 		key := fmt.Sprintf("shared/file-%d.txt", i)
 		err := s.fs.Put(ctx, key, strings.NewReader(fmt.Sprintf("initial-%d", i)), nil)
@@ -522,7 +490,6 @@ func (s *FilesystemStorageTestSuite) TestConcurrentReadsAndWrites() {
 	numWriters := 5
 	numOps := 50
 
-	// Concurrent readers
 	for i := 0; i < numReaders; i++ {
 		wg.Add(1)
 		go func(id int) {
@@ -538,7 +505,6 @@ func (s *FilesystemStorageTestSuite) TestConcurrentReadsAndWrites() {
 		}(i)
 	}
 
-	// Concurrent writers
 	for i := 0; i < numWriters; i++ {
 		wg.Add(1)
 		go func(id int) {
@@ -553,43 +519,34 @@ func (s *FilesystemStorageTestSuite) TestConcurrentReadsAndWrites() {
 
 	wg.Wait()
 
-	// Verify quota tracking is consistent
 	quotaInfo, err := s.fs.GetQuota(ctx)
 	s.NoError(err)
 	s.Greater(quotaInfo.Used, int64(0))
 }
 
-// Test Delete updates quota correctly
 func (s *FilesystemStorageTestSuite) TestDeleteUpdatesQuota() {
 	ctx := context.Background()
 
-	// Put a file
 	testData := "test data for quota tracking"
 	err := s.fs.Put(ctx, "quota/test.txt", strings.NewReader(testData), nil)
 	s.Require().NoError(err)
 
-	// Get quota before delete
 	quotaBefore, err := s.fs.GetQuota(ctx)
 	s.Require().NoError(err)
 
-	// Delete the file
 	err = s.fs.Delete(ctx, "quota/test.txt")
 	s.NoError(err)
 
-	// Get quota after delete
 	quotaAfter, err := s.fs.GetQuota(ctx)
 	s.NoError(err)
 
-	// Quota should have decreased
 	s.Less(quotaAfter.Used, quotaBefore.Used)
 }
 
-// Test atomic write behavior
 func (s *FilesystemStorageTestSuite) TestAtomicWrite() {
 	ctx := context.Background()
 	key := "atomic/test.txt"
 
-	// Initial write
 	err := s.fs.Put(ctx, key, strings.NewReader("initial"), nil)
 	s.Require().NoError(err)
 
@@ -598,7 +555,6 @@ func (s *FilesystemStorageTestSuite) TestAtomicWrite() {
 	stopReading := make(chan struct{})
 	readErrors := make(chan error, 100)
 
-	// Start readers
 	for i := 0; i < 5; i++ {
 		wg.Add(1)
 		go func() {
@@ -629,24 +585,20 @@ func (s *FilesystemStorageTestSuite) TestAtomicWrite() {
 		}()
 	}
 
-	// Perform update
 	time.Sleep(10 * time.Millisecond)
 	err = s.fs.Put(ctx, key, strings.NewReader("updated"), nil)
 	s.NoError(err)
 
-	// Stop readers
 	time.Sleep(10 * time.Millisecond)
 	close(stopReading)
 	wg.Wait()
 	close(readErrors)
 
-	// Check for read errors
 	for err := range readErrors {
 		s.NoError(err)
 	}
 }
 
-// Test path sanitization
 func (s *FilesystemStorageTestSuite) TestPathSanitization() {
 	ctx := context.Background()
 
@@ -660,9 +612,8 @@ func (s *FilesystemStorageTestSuite) TestPathSanitization() {
 	for _, path := range maliciousPaths {
 		s.Run(fmt.Sprintf("sanitize_%s", path), func() {
 			err := s.fs.Put(ctx, path, strings.NewReader("malicious"), nil)
-			s.NoError(err) // Should succeed but sanitize path
+			s.NoError(err) // sanitised, not rejected
 
-			// Verify file is inside base directory
 			sanitized, sanitizeErr := s.fs.keyToPath(path)
 			s.NoError(sanitizeErr)
 			s.True(strings.HasPrefix(sanitized, s.tempDir),
@@ -671,12 +622,11 @@ func (s *FilesystemStorageTestSuite) TestPathSanitization() {
 	}
 }
 
-// Test checksum validation
 func (s *FilesystemStorageTestSuite) TestChecksumValidation() {
 	ctx := context.Background()
 
 	testData := "checksum test data"
-	// Correct checksums calculated for "checksum test data"
+	// Digests of "checksum test data".
 	correctMD5 := "7dd7323e8ce3e087972f93d3711ef62b"
 
 	tests := []struct {
@@ -715,16 +665,15 @@ func (s *FilesystemStorageTestSuite) TestChecksumValidation() {
 	}
 }
 
-// Benchmark Put operation
 func BenchmarkFilesystemPut(b *testing.B) {
 	tempDir, _ := os.MkdirTemp("", "gohoarder-bench-*")
 	defer os.RemoveAll(tempDir)
 
-	fs, _ := New(tempDir, 1024*1024*1024) // 1GB quota
+	fs, _ := New(tempDir, 1024*1024*1024)
 	defer fs.Close()                      // #nosec G104 -- Cleanup, error not critical
 
 	ctx := context.Background()
-	data := strings.Repeat("x", 1024) // 1KB
+	data := strings.Repeat("x", 1024)
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -733,7 +682,6 @@ func BenchmarkFilesystemPut(b *testing.B) {
 	}
 }
 
-// Benchmark Get operation
 func BenchmarkFilesystemGet(b *testing.B) {
 	tempDir, _ := os.MkdirTemp("", "gohoarder-bench-*")
 	defer os.RemoveAll(tempDir)
@@ -744,7 +692,6 @@ func BenchmarkFilesystemGet(b *testing.B) {
 	ctx := context.Background()
 	data := strings.Repeat("x", 1024)
 
-	// Setup: Create test file
 	_ = fs.Put(ctx, "bench/test.txt", strings.NewReader(data), nil)
 
 	b.ResetTimer()

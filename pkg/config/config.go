@@ -26,10 +26,8 @@ type Config struct {
 type ServerConfig struct {
 	Host string    `mapstructure:"host" json:"host"`
 	TLS  TLSConfig `mapstructure:"tls" json:"tls"`
-	// AllowedOrigins is the WebSocket Origin allowlist. Each entry is either
-	// an exact origin (e.g. "https://app.example.com") or a wildcard host
-	// pattern (e.g. "https://*.example.com"). When empty, only same-origin
-	// WebSocket upgrades are allowed.
+	// AllowedOrigins is the origin allowlist for /api and WebSocket upgrades: exact origins or wildcard
+	// hosts ("https://*.example.com"). Empty means same-origin only.
 	AllowedOrigins []string      `mapstructure:"allowed_origins" json:"allowed_origins"`
 	Port           int           `mapstructure:"port" json:"port"`
 	ReadTimeout    time.Duration `mapstructure:"read_timeout" json:"read_timeout"`
@@ -56,10 +54,7 @@ type StorageConfig struct {
 	S3         S3Config               `mapstructure:"s3" json:"s3"`
 }
 
-// NFSConfig contains NFS-specific storage configuration. The path is taken
-// from StorageConfig.Path (mount point). This struct only carries flags
-// specific to NFS semantics. SyncWrites pointer-bool so absent config
-// defaults to true (durable by default).
+// NFSConfig holds NFS flags; the mount point is StorageConfig.Path. A nil SyncWrites means true.
 type NFSConfig struct {
 	SyncWrites *bool `mapstructure:"sync_writes" json:"sync_writes"`
 }
@@ -101,7 +96,6 @@ type MetadataConfig struct {
 
 	MySQL MySQLConfig `mapstructure:"mysql" json:"mysql"`
 
-	// GORM-specific settings
 	MaxOpenConns    int `mapstructure:"max_open_conns" json:"max_open_conns"`
 	MaxIdleConns    int `mapstructure:"max_idle_conns" json:"max_idle_conns"`
 	ConnMaxLifetime int `mapstructure:"conn_max_lifetime" json:"conn_max_lifetime"` // seconds
@@ -399,10 +393,8 @@ func Default() *Config {
 		Security: SecurityConfig{
 			Enabled:         false,
 			BlockOnSeverity: "high",
-			// Default all severity caps to unlimited (-1) so the operator's
-			// BlockOnSeverity decision governs by default. A zero cap means
-			// "block any", which would make a single LOW vulnerability block
-			// every package even though the configured default is "high".
+			// -1 is unlimited, so BlockOnSeverity decides by default. A zero cap would block on a single
+			// finding of that severity.
 			BlockThresholds: VulnerabilityThresholds{
 				Critical: -1,
 				High:     -1,
@@ -514,18 +506,15 @@ func Default() *Config {
 
 // Validate validates the configuration
 func (c *Config) Validate() error {
-	// Validate server
 	if c.Server.Port < 1 || c.Server.Port > 65535 {
 		return fmt.Errorf("server.port must be between 1 and 65535, got %d", c.Server.Port)
 	}
 
-	// Validate storage backend
 	validStorageBackends := map[string]bool{"filesystem": true, "s3": true, "smb": true, "nfs": true}
 	if !validStorageBackends[c.Storage.Backend] {
 		return fmt.Errorf("storage.backend must be one of: filesystem, s3, smb, nfs; got %s", c.Storage.Backend)
 	}
 
-	// Validate metadata backend
 	validMetadataBackends := map[string]bool{
 		"sqlite":     true,
 		"postgresql": true,
@@ -538,7 +527,6 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("metadata.backend must be one of: sqlite, postgresql, mysql, file; got %s", c.Metadata.Backend)
 	}
 
-	// Validate cache
 	if c.Server.ReadBufferSize < 0 {
 		return fmt.Errorf("server.read_buffer_size cannot be negative")
 	}
@@ -563,25 +551,21 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("cache.max_size_bytes cannot be negative")
 	}
 
-	// Validate security
 	validSeverities := map[string]bool{"none": true, "low": true, "medium": true, "high": true, "critical": true}
 	if !validSeverities[c.Security.BlockOnSeverity] {
 		return fmt.Errorf("security.block_on_severity must be one of: none, low, medium, high, critical; got %s", c.Security.BlockOnSeverity)
 	}
 
-	// Validate logging level
 	validLevels := map[string]bool{"debug": true, "info": true, "warn": true, "error": true}
 	if !validLevels[c.Logging.Level] {
 		return fmt.Errorf("logging.level must be one of: debug, info, warn, error; got %s", c.Logging.Level)
 	}
 
-	// Validate logging format
 	validFormats := map[string]bool{"json": true, "pretty": true}
 	if !validFormats[c.Logging.Format] {
 		return fmt.Errorf("logging.format must be one of: json, pretty; got %s", c.Logging.Format)
 	}
 
-	// Validate auth
 	if c.Auth.BcryptCost < 4 || c.Auth.BcryptCost > 31 {
 		return fmt.Errorf("auth.bcrypt_cost must be between 4 and 31, got %d", c.Auth.BcryptCost)
 	}

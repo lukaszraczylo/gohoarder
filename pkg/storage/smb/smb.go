@@ -64,7 +64,6 @@ func New(cfg Config) (*SMBStorage, error) {
 		cfg.PoolSize = 5 // Default pool size
 	}
 
-	// Normalize path
 	cfg.Path = strings.Trim(cfg.Path, "/\\")
 
 	storage := &SMBStorage{
@@ -74,7 +73,6 @@ func New(cfg Config) (*SMBStorage, error) {
 		connPool:     make(chan *smbConnection, cfg.PoolSize),
 	}
 
-	// Pre-populate connection pool
 	for i := 0; i < cfg.PoolSize; i++ {
 		conn, err := storage.createConnection()
 		if err != nil {
@@ -104,7 +102,6 @@ func (s *SMBStorage) createConnection() (*smbConnection, error) {
 		return nil, fmt.Errorf("failed to connect to SMB server: %w", err)
 	}
 
-	// Create SMB dialer
 	d := &smb2.Dialer{
 		Initiator: &smb2.NTLMInitiator{
 			User:     s.config.Username,
@@ -113,14 +110,12 @@ func (s *SMBStorage) createConnection() (*smbConnection, error) {
 		},
 	}
 
-	// Establish SMB session
 	session, err := d.DialConn(context.Background(), conn, addr)
 	if err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("failed to establish SMB session: %w", err)
 	}
 
-	// Mount share
 	share, err := session.Mount(s.config.Share)
 	if err != nil {
 		_ = session.Logoff()
@@ -148,7 +143,6 @@ func (s *SMBStorage) getConnection() (*smbConnection, error) {
 		conn.lastUse = time.Now()
 		return conn, nil
 	default:
-		// Pool is empty, create new connection
 		return s.createConnection()
 	}
 }
@@ -163,7 +157,6 @@ func (s *SMBStorage) returnConnection(conn *smbConnection) {
 	case s.connPool <- conn:
 		// Successfully returned to pool
 	default:
-		// Pool is full, close connection
 		conn.close()
 	}
 }
@@ -202,7 +195,6 @@ func (s *SMBStorage) Get(ctx context.Context, key string) (io.ReadCloser, error)
 
 	log.Debug().Str("key", path).Msg("Getting file from SMB")
 
-	// Open file
 	file, err := conn.share.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -220,7 +212,6 @@ func (s *SMBStorage) Get(ctx context.Context, key string) (io.ReadCloser, error)
 		return nil, errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to read SMB file")
 	}
 
-	// Return as ReadCloser
 	return io.NopCloser(strings.NewReader(string(data))), nil
 }
 
@@ -239,20 +230,17 @@ func (s *SMBStorage) Put(ctx context.Context, key string, data io.Reader, opts *
 
 	log.Debug().Str("key", path).Msg("Putting file to SMB")
 
-	// Ensure directory exists
 	dir := filepath.Dir(path)
 	if dirErr := s.ensureDir(conn, dir); dirErr != nil {
 		return errors.Wrap(dirErr, errors.ErrCodeStorageFailure, "failed to create SMB directory")
 	}
 
-	// Read data into buffer to check quota
 	buf := new(strings.Builder)
 	size, err := io.Copy(buf, data)
 	if err != nil {
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to read data")
 	}
 
-	// Check quota if set
 	if s.maxSizeBytes > 0 {
 		currentUsage, usageErr := s.calculateUsage(conn)
 		if usageErr != nil {
@@ -262,7 +250,6 @@ func (s *SMBStorage) Put(ctx context.Context, key string, data io.Reader, opts *
 		}
 	}
 
-	// Create/overwrite file
 	file, err := conn.share.Create(path)
 	if err != nil {
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to create SMB file")
@@ -273,7 +260,6 @@ func (s *SMBStorage) Put(ctx context.Context, key string, data io.Reader, opts *
 		}
 	}()
 
-	// Write data
 	_, err = file.Write([]byte(buf.String()))
 	if err != nil {
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to write SMB file")
@@ -288,13 +274,11 @@ func (s *SMBStorage) ensureDir(conn *smbConnection, path string) error {
 		return nil
 	}
 
-	// Try to stat the directory
 	_, err := conn.share.Stat(path)
 	if err == nil {
 		return nil // Directory exists
 	}
 
-	// Create parent directory first
 	parent := filepath.Dir(path)
 	if parent != path && parent != "." && parent != "/" {
 		if parentErr := s.ensureDir(conn, parent); parentErr != nil {
@@ -302,7 +286,6 @@ func (s *SMBStorage) ensureDir(conn *smbConnection, path string) error {
 		}
 	}
 
-	// Create this directory
 	err = conn.share.Mkdir(path, 0755)
 	if err != nil && !os.IsExist(err) {
 		return err
@@ -381,7 +364,6 @@ func (s *SMBStorage) List(ctx context.Context, prefix string, opts *storage.List
 			return nil
 		}
 
-		// Convert path back to key
 		key := s.pathToKey(path)
 
 		objects = append(objects, storage.StorageObject{
@@ -402,7 +384,6 @@ func (s *SMBStorage) List(ctx context.Context, prefix string, opts *storage.List
 
 // walkPath walks a directory tree on SMB share
 func (s *SMBStorage) walkPath(conn *smbConnection, root string, fn func(string, os.FileInfo) error) error {
-	// Check if root exists
 	info, err := conn.share.Stat(root)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -411,12 +392,10 @@ func (s *SMBStorage) walkPath(conn *smbConnection, root string, fn func(string, 
 		return err
 	}
 
-	// If root is a file, process it directly
 	if !info.IsDir() {
 		return fn(root, info)
 	}
 
-	// List directory contents
 	entries, err := conn.share.ReadDir(root)
 	if err != nil {
 		return err
@@ -429,7 +408,6 @@ func (s *SMBStorage) walkPath(conn *smbConnection, root string, fn func(string, 
 			return err
 		}
 
-		// Recurse into subdirectories
 		if entry.IsDir() {
 			if err := s.walkPath(conn, fullPath, fn); err != nil {
 				return err
@@ -495,7 +473,6 @@ func (s *SMBStorage) Health(ctx context.Context) error {
 	}
 	defer s.returnConnection(conn)
 
-	// Try to stat the base path
 	_, err = conn.share.Stat(s.config.Path)
 	if err != nil && !os.IsNotExist(err) {
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "SMB health check failed")
@@ -508,7 +485,6 @@ func (s *SMBStorage) Health(ctx context.Context) error {
 func (s *SMBStorage) Close() error {
 	close(s.connPool)
 
-	// Close all connections in pool
 	for conn := range s.connPool {
 		conn.close()
 	}
@@ -530,20 +506,17 @@ func (s *SMBStorage) keyToPath(key string) (string, error) {
 		}
 	}
 
-	// Normalize separators to backslash for SMB
 	winKey := strings.ReplaceAll(key, "/", "\\")
 
 	if s.config.Path == "" {
 		return winKey, nil
 	}
 
-	// Use backslash for SMB paths
 	return s.config.Path + "\\" + winKey, nil
 }
 
 // pathToKey converts an SMB path to storage key
 func (s *SMBStorage) pathToKey(path string) string {
-	// Remove base path
 	if s.config.Path != "" {
 		path = strings.TrimPrefix(path, s.config.Path+"\\")
 	}

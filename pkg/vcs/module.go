@@ -40,20 +40,16 @@ func (b *ModuleBuilder) BuildModuleZip(ctx context.Context, srcPath, modulePath,
 		Str("version", version).
 		Msg("Building module zip")
 
-	// Create in-memory zip
 	var buf bytes.Buffer
 	zipWriter := zip.NewWriter(&buf)
 
-	// Collect all files to include in zip
 	files, err := b.collectFiles(srcPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to collect files: %w", err)
 	}
 
-	// Sort files for deterministic zip
 	sort.Strings(files)
 
-	// Add files to zip with proper prefix
 	prefix := fmt.Sprintf("%s@%s/", modulePath, version)
 	for _, relPath := range files {
 		if err := b.addFileToZip(zipWriter, srcPath, relPath, prefix); err != nil {
@@ -85,31 +81,25 @@ func (b *ModuleBuilder) collectFiles(srcPath string) ([]string, error) {
 			return err
 		}
 
-		// Skip directories
 		if info.IsDir() {
-			// Skip .git directory
 			if info.Name() == ".git" {
 				return filepath.SkipDir
 			}
-			// Skip vendor directory (per Go module zip spec)
 			if info.Name() == "vendor" {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 
-		// Get relative path
 		relPath, err := filepath.Rel(srcPath, path)
 		if err != nil {
 			return err
 		}
 
-		// Skip hidden files (except .gitignore, etc. if needed)
 		if strings.HasPrefix(filepath.Base(relPath), ".") && relPath != ".gitignore" {
 			return nil
 		}
 
-		// Include file
 		files = append(files, relPath)
 		return nil
 	})
@@ -123,13 +113,11 @@ func (b *ModuleBuilder) collectFiles(srcPath string) ([]string, error) {
 
 // addFileToZip adds a single file to the zip archive
 func (b *ModuleBuilder) addFileToZip(zipWriter *zip.Writer, srcPath, relPath, prefix string) error {
-	// Create zip header
 	header := &zip.FileHeader{
 		Name:   prefix + filepath.ToSlash(relPath),
 		Method: zip.Deflate,
 	}
 
-	// Get file info for permissions
 	fullPath := filepath.Join(srcPath, relPath)
 	info, err := os.Stat(fullPath)
 	if err != nil {
@@ -141,13 +129,11 @@ func (b *ModuleBuilder) addFileToZip(zipWriter *zip.Writer, srcPath, relPath, pr
 	header.Modified = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	header.SetMode(info.Mode())
 
-	// Create file in zip
 	writer, err := zipWriter.CreateHeader(header)
 	if err != nil {
 		return err
 	}
 
-	// Copy file contents
 	file, err := os.Open(fullPath) // #nosec G304 -- Path is from zip archive extraction
 	if err != nil {
 		return err
@@ -163,10 +149,8 @@ func (b *ModuleBuilder) addFileToZip(zipWriter *zip.Writer, srcPath, relPath, pr
 
 // GenerateModInfo creates .info file (JSON metadata)
 func (b *ModuleBuilder) GenerateModInfo(ctx context.Context, srcPath, version string) ([]byte, error) {
-	// Get commit timestamp from git
 	timestamp, err := b.getGitCommitTime(srcPath)
 	if err != nil {
-		// Fallback to current time if git info not available
 		log.Warn().Err(err).Msg("Failed to get git commit time, using current time")
 		timestamp = time.Now()
 	}
@@ -194,7 +178,6 @@ func (b *ModuleBuilder) getGitCommitTime(repoPath string) (time.Time, error) {
 		return time.Time{}, err
 	}
 
-	// Parse ISO 8601 timestamp
 	timestamp, err := time.Parse(time.RFC3339, strings.TrimSpace(string(output)))
 	if err != nil {
 		return time.Time{}, err
@@ -212,7 +195,6 @@ func (b *ModuleBuilder) ExtractGoMod(ctx context.Context, srcPath string) ([]byt
 		return nil, fmt.Errorf("failed to read go.mod: %w", err)
 	}
 
-	// Validate go.mod (basic check)
 	if !strings.Contains(string(data), "module ") {
 		return nil, fmt.Errorf("invalid go.mod: missing module directive")
 	}
@@ -222,13 +204,11 @@ func (b *ModuleBuilder) ExtractGoMod(ctx context.Context, srcPath string) ([]byt
 
 // ValidateModule performs basic validation on the module
 func (b *ModuleBuilder) ValidateModule(ctx context.Context, srcPath, expectedModulePath string) error {
-	// Read go.mod
 	goModData, err := b.ExtractGoMod(ctx, srcPath)
 	if err != nil {
 		return err
 	}
 
-	// Extract module path from go.mod
 	lines := strings.Split(string(goModData), "\n")
 	var declaredModulePath string
 	for _, line := range lines {
@@ -243,7 +223,6 @@ func (b *ModuleBuilder) ValidateModule(ctx context.Context, srcPath, expectedMod
 		return fmt.Errorf("go.mod missing module declaration")
 	}
 
-	// Check if module path matches (allow version suffixes)
 	if !strings.HasPrefix(expectedModulePath, declaredModulePath) {
 		return fmt.Errorf("module path mismatch: expected %s, got %s", expectedModulePath, declaredModulePath)
 	}

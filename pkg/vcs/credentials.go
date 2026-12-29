@@ -45,7 +45,6 @@ func (cs *CredentialStore) LoadFromFile(path string) error {
 		return nil
 	}
 
-	// Check if file exists
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		log.Warn().Str("path", path).Msg("Credential file not found, using system git config")
 		return nil
@@ -85,11 +84,9 @@ func (cs *CredentialStore) LoadFromFile(path string) error {
 // Returns (username, token, found)
 func (cs *CredentialStore) GetCredentialsForModule(modulePath string) (string, string, bool) {
 	if len(cs.credentials) == 0 {
-		// No credentials configured, rely on system git config
 		return "", "", false
 	}
 
-	// Find best match
 	var bestMatch *CredentialEntry
 	var fallbackMatch *CredentialEntry
 	bestMatchLen := 0
@@ -97,15 +94,12 @@ func (cs *CredentialStore) GetCredentialsForModule(modulePath string) (string, s
 	for i := range cs.credentials {
 		cred := &cs.credentials[i]
 
-		// Check for fallback
 		if cred.Fallback {
 			fallbackMatch = cred
 			continue
 		}
 
-		// Check if pattern matches
 		if cs.matchPattern(cred.Pattern, modulePath) {
-			// Use longest matching pattern (most specific)
 			if len(cred.Pattern) > bestMatchLen {
 				bestMatch = cred
 				bestMatchLen = len(cred.Pattern)
@@ -113,7 +107,6 @@ func (cs *CredentialStore) GetCredentialsForModule(modulePath string) (string, s
 		}
 	}
 
-	// Use best match if found
 	if bestMatch != nil {
 		log.Debug().
 			Str("module", modulePath).
@@ -123,7 +116,6 @@ func (cs *CredentialStore) GetCredentialsForModule(modulePath string) (string, s
 		return bestMatch.Username, bestMatch.Token, true
 	}
 
-	// Use fallback if available
 	if fallbackMatch != nil {
 		log.Debug().
 			Str("module", modulePath).
@@ -132,7 +124,6 @@ func (cs *CredentialStore) GetCredentialsForModule(modulePath string) (string, s
 		return fallbackMatch.Username, fallbackMatch.Token, true
 	}
 
-	// No match found
 	log.Debug().
 		Str("module", modulePath).
 		Msg("No credential pattern matched, using system git config")
@@ -145,17 +136,14 @@ func (cs *CredentialStore) GetCredentialsForModule(modulePath string) (string, s
 //   - github.com/myorg/repo matches exactly github.com/myorg/repo
 //   - * matches everything
 func (cs *CredentialStore) matchPattern(pattern, modulePath string) bool {
-	// Exact match
 	if pattern == modulePath {
 		return true
 	}
 
-	// Wildcard match all
 	if pattern == "*" {
 		return true
 	}
 
-	// Glob-style matching
 	matched, err := filepath.Match(pattern, modulePath)
 	if err != nil {
 		log.Warn().Err(err).Str("pattern", pattern).Msg("Invalid pattern")
@@ -166,7 +154,6 @@ func (cs *CredentialStore) matchPattern(pattern, modulePath string) bool {
 		return true
 	}
 
-	// Prefix matching with /*
 	if strings.HasSuffix(pattern, "/*") {
 		prefix := strings.TrimSuffix(pattern, "/*")
 		return strings.HasPrefix(modulePath, prefix+"/")
@@ -187,7 +174,6 @@ func (cs *CredentialStore) GetCredentialsForHost(host string) (string, string, b
 		return "", "", false
 	}
 
-	// Look for exact host match first
 	for i := range cs.credentials {
 		cred := &cs.credentials[i]
 		if cred.Host == host && !cred.Fallback {
@@ -199,7 +185,6 @@ func (cs *CredentialStore) GetCredentialsForHost(host string) (string, string, b
 		}
 	}
 
-	// Try fallback
 	for i := range cs.credentials {
 		cred := &cs.credentials[i]
 		if cred.Fallback {
@@ -218,7 +203,6 @@ func (cs *CredentialStore) ValidateConfig() error {
 	hostPatterns := make(map[string]bool)
 
 	for i, cred := range cs.credentials {
-		// Check required fields
 		if cred.Pattern == "" {
 			return fmt.Errorf("credential entry %d: pattern is required", i)
 		}
@@ -229,12 +213,10 @@ func (cs *CredentialStore) ValidateConfig() error {
 			return fmt.Errorf("credential entry %d: token is required (pattern: %s)", i, cred.Pattern)
 		}
 
-		// Set default username if not provided
 		if cred.Username == "" {
 			cs.credentials[i].Username = "oauth2"
 		}
 
-		// Check for duplicate patterns
 		key := cred.Pattern + ":" + cred.Host
 		if hostPatterns[key] && !cred.Fallback {
 			log.Warn().

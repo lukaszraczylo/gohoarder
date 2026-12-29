@@ -143,24 +143,20 @@ func (w *Worker) run(ctx context.Context) {
 func (w *Worker) prewarmPopularPackages(ctx context.Context) {
 	log.Info().Msg("Starting pre-warming cycle")
 
-	// Get popular packages from analytics
 	popularPackages := w.popularity.GetTopPackages(w.topPackages)
 	if len(popularPackages) == 0 {
 		log.Debug().Msg("No popular packages found for pre-warming")
 		return
 	}
 
-	// Get trending packages for additional candidates
 	trendingPackages := w.popularity.GetTrendingPackages(trendingPackages)
 
-	// Combine and deduplicate
 	packages := w.combinePackages(popularPackages, trendingPackages)
 
 	log.Info().
 		Int("packages", len(packages)).
 		Msg("Identified packages for pre-warming")
 
-	// Create work queue
 	workChan := make(chan PackageInfo, len(packages))
 	for _, pkg := range packages {
 		workChan <- PackageInfo{
@@ -172,7 +168,6 @@ func (w *Worker) prewarmPopularPackages(ctx context.Context) {
 	}
 	close(workChan)
 
-	// Start worker goroutines
 	var wg sync.WaitGroup
 	for i := 0; i < w.maxConcurrent; i++ {
 		wg.Add(1)

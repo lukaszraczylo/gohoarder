@@ -30,7 +30,6 @@ type FilesystemStorage struct {
 
 // New creates a new filesystem storage backend
 func New(basePath string, quota int64) (*FilesystemStorage, error) {
-	// Create base directory if it doesn't exist
 	if err := os.MkdirAll(basePath, 0750); err != nil {
 		return nil, errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to create base directory")
 	}
@@ -40,7 +39,6 @@ func New(basePath string, quota int64) (*FilesystemStorage, error) {
 		quota:    quota,
 	}
 
-	// Calculate initial usage
 	if err := fs.calculateUsage(); err != nil {
 		log.Warn().Err(err).Msg("Failed to calculate initial storage usage")
 	}
@@ -50,7 +48,6 @@ func New(basePath string, quota int64) (*FilesystemStorage, error) {
 
 // Get retrieves a file
 func (fs *FilesystemStorage) Get(ctx context.Context, key string) (io.ReadCloser, error) {
-	// Check context
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -79,7 +76,6 @@ func (fs *FilesystemStorage) Get(ctx context.Context, key string) (io.ReadCloser
 
 // Put stores a file atomically
 func (fs *FilesystemStorage) Put(ctx context.Context, key string, data io.Reader, opts *storage.PutOptions) error {
-	// Check context
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -104,7 +100,6 @@ func (fs *FilesystemStorage) Put(ctx context.Context, key string, data io.Reader
 	}
 	defer func() { _ = root.Close() }()
 
-	// Create directory
 	if dir != "." {
 		if mkErr := root.MkdirAll(dir, 0750); mkErr != nil {
 			metrics.RecordStorageOperation("filesystem", "put", "error")
@@ -112,7 +107,6 @@ func (fs *FilesystemStorage) Put(ctx context.Context, key string, data io.Reader
 		}
 	}
 
-	// Create temp file for atomic write
 	tempPath := relPath + ".tmp"
 	tempFile, err := root.Create(tempPath)
 	if err != nil {
@@ -140,7 +134,6 @@ func (fs *FilesystemStorage) Put(ctx context.Context, key string, data io.Reader
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to close temp file")
 	}
 
-	// Verify checksums if provided
 	if opts != nil {
 		md5Sum := hex.EncodeToString(md5Hash.Sum(nil))
 		sha256Sum := hex.EncodeToString(sha256Hash.Sum(nil))
@@ -202,7 +195,6 @@ func (fs *FilesystemStorage) Delete(ctx context.Context, key string) error {
 		return err
 	}
 
-	// Get size before deletion
 	info, err := os.Stat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -275,7 +267,6 @@ func (fs *FilesystemStorage) List(ctx context.Context, prefix string, opts *stor
 			return nil
 		}
 
-		// Convert path back to key
 		relPath, _ := filepath.Rel(fs.basePath, path)
 		key := filepath.ToSlash(relPath)
 
@@ -292,7 +283,6 @@ func (fs *FilesystemStorage) List(ctx context.Context, prefix string, opts *stor
 		return nil, errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to list files")
 	}
 
-	// Apply pagination if requested
 	if opts != nil {
 		start := opts.Offset
 		end := len(objects)
@@ -354,7 +344,6 @@ func (fs *FilesystemStorage) GetQuota(ctx context.Context) (*storage.QuotaInfo, 
 
 // Health checks filesystem health
 func (fs *FilesystemStorage) Health(ctx context.Context) error {
-	// Check if base path is accessible
 	if _, err := os.Stat(fs.basePath); err != nil {
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "base path not accessible")
 	}
@@ -407,19 +396,15 @@ func (fs *FilesystemStorage) GetLocalPath(ctx context.Context, key string) (stri
 // resulting absolute path stays within the configured base directory as a
 // defense-in-depth check on top of filepath.Clean/Join semantics.
 func (fs *FilesystemStorage) keyToPath(key string) (string, error) {
-	// Sanitize key to prevent path traversal
 	cleaned := filepath.Clean(key)
 
-	// Remove any leading slashes or dots
 	cleaned = strings.TrimPrefix(cleaned, "/")
 
-	// Keep removing ../ until there are no more
 	for strings.HasPrefix(cleaned, "../") || strings.HasPrefix(cleaned, "..\\") {
 		cleaned = strings.TrimPrefix(cleaned, "../")
 		cleaned = strings.TrimPrefix(cleaned, "..\\")
 	}
 
-	// Final clean and ensure it's within base path
 	cleaned = filepath.Clean(cleaned)
 	if cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.HasPrefix(cleaned, "..\\") {
 		cleaned = ""

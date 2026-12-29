@@ -96,17 +96,14 @@ func NewMiddleware(cfg Config) *Middleware {
 // Handler wraps an HTTP handler with CDN caching support
 func (m *Middleware) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Wrap response writer to capture response for ETag generation
 		rw := &responseWriter{
 			ResponseWriter: w,
 			statusCode:     http.StatusOK,
 			body:           nil,
 		}
 
-		// Call next handler
 		next.ServeHTTP(rw, r)
 
-		// Apply caching headers if successful response
 		if rw.statusCode >= 200 && rw.statusCode < 300 {
 			m.applyCachingHeaders(rw, r)
 		}
@@ -115,17 +112,14 @@ func (m *Middleware) Handler(next http.Handler) http.Handler {
 
 // applyCachingHeaders applies appropriate caching headers to the response
 func (m *Middleware) applyCachingHeaders(w *responseWriter, r *http.Request) {
-	// Set Cache-Control header if not already set
 	if w.Header().Get("Cache-Control") == "" {
 		w.Header().Set("Cache-Control", m.defaultCacheControl.String())
 	}
 
-	// Set Vary header for content negotiation
 	if m.enableVary {
 		m.setVaryHeader(w, r)
 	}
 
-	// Generate and check ETag if enabled
 	if m.enableETag && w.body != nil {
 		m.handleETag(w, r)
 	}
@@ -135,17 +129,14 @@ func (m *Middleware) applyCachingHeaders(w *responseWriter, r *http.Request) {
 func (m *Middleware) setVaryHeader(w *responseWriter, r *http.Request) {
 	varies := []string{}
 
-	// Vary on Accept-Encoding for compression
 	if r.Header.Get("Accept-Encoding") != "" {
 		varies = append(varies, "Accept-Encoding")
 	}
 
-	// Vary on Authorization for authenticated requests
 	if r.Header.Get("Authorization") != "" {
 		varies = append(varies, "Authorization")
 	}
 
-	// Vary on Accept for content negotiation
 	if r.Header.Get("Accept") != "" {
 		varies = append(varies, "Accept")
 	}
@@ -164,11 +155,9 @@ func (m *Middleware) setVaryHeader(w *responseWriter, r *http.Request) {
 
 // handleETag generates ETag and handles conditional requests
 func (m *Middleware) handleETag(w *responseWriter, r *http.Request) {
-	// Generate ETag from response body
 	etag := m.generateETag(w.body)
 	w.Header().Set("ETag", etag)
 
-	// Handle conditional requests
 	if ifNoneMatch := r.Header.Get("If-None-Match"); ifNoneMatch != "" {
 		if ifNoneMatch == etag {
 			// ETag matches - return 304 Not Modified
@@ -189,7 +178,6 @@ func (m *Middleware) handleETag(w *responseWriter, r *http.Request) {
 			if err == nil {
 				ifModTime, err := http.ParseTime(ifModifiedSince)
 				if err == nil && !lastModTime.After(ifModTime) {
-					// Not modified - return 304
 					w.WriteHeader(http.StatusNotModified)
 					w.body = nil
 					log.Debug().
@@ -226,7 +214,6 @@ func (rw *responseWriter) WriteHeader(statusCode int) {
 }
 
 func (rw *responseWriter) Write(b []byte) (int, error) {
-	// Capture body for ETag generation
 	if rw.body == nil {
 		rw.body = make([]byte, 0, len(b))
 	}

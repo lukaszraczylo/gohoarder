@@ -50,16 +50,13 @@ func New(cfg Config) (*S3Storage, error) {
 		cfg.Region = "us-east-1" // Default region
 	}
 
-	// Build AWS config
 	var awsConfig aws.Config
 	var err error
 
-	// Build config options
 	configOpts := []func(*config.LoadOptions) error{
 		config.WithRegion(cfg.Region),
 	}
 
-	// Add credentials if provided
 	if cfg.AccessKeyID != "" && cfg.SecretAccessKey != "" {
 		configOpts = append(configOpts, config.WithCredentialsProvider(
 			credentials.NewStaticCredentialsProvider(
@@ -75,9 +72,7 @@ func New(cfg Config) (*S3Storage, error) {
 		return nil, fmt.Errorf("failed to load AWS config: %w", err)
 	}
 
-	// Create S3 client with service-specific options
 	client := s3.NewFromConfig(awsConfig, func(o *s3.Options) {
-		// Use custom endpoint if provided (for MinIO, S3-compatible services, etc.)
 		if cfg.Endpoint != "" {
 			o.BaseEndpoint = aws.String(cfg.Endpoint)
 		}
@@ -139,7 +134,6 @@ func (s *S3Storage) Put(ctx context.Context, key string, data io.Reader, opts *s
 		Int64("size", size).
 		Msg("Putting object to S3")
 
-	// Check quota if set
 	if s.maxSizeBytes > 0 {
 		currentUsage, usageErr := s.calculateUsage(ctx)
 		if usageErr != nil {
@@ -149,7 +143,6 @@ func (s *S3Storage) Put(ctx context.Context, key string, data io.Reader, opts *s
 		}
 	}
 
-	// Convert metadata to S3 metadata format
 	s3Metadata := make(map[string]string)
 	if opts != nil && opts.Metadata != nil {
 		for k, v := range opts.Metadata {
@@ -157,7 +150,6 @@ func (s *S3Storage) Put(ctx context.Context, key string, data io.Reader, opts *s
 		}
 	}
 
-	// Upload to S3
 	_, err = s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:   aws.String(s.bucket),
 		Key:      aws.String(fullKey),
@@ -304,7 +296,6 @@ func (s *S3Storage) GetQuota(ctx context.Context) (*storage.QuotaInfo, error) {
 
 // Health checks if the S3 backend is healthy
 func (s *S3Storage) Health(ctx context.Context) error {
-	// Try to list objects (lightweight operation)
 	_, err := s.client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
 		Bucket:  aws.String(s.bucket),
 		MaxKeys: aws.Int32(1),
@@ -370,11 +361,9 @@ func isNotFoundError(err error) bool {
 		return false
 	}
 
-	// Check for specific S3 error types
 	var notFound *types.NotFound
 	var noSuchKey *types.NoSuchKey
 
-	// Use errors.As to check for wrapped errors
 	if ok := stderrors.As(err, &notFound); ok {
 		return true
 	}
@@ -382,7 +371,6 @@ func isNotFoundError(err error) bool {
 		return true
 	}
 
-	// Check error message as fallback
 	errMsg := err.Error()
 	return strings.Contains(errMsg, "NoSuchKey") ||
 		strings.Contains(errMsg, "NotFound") ||

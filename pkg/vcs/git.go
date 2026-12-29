@@ -66,17 +66,14 @@ func (g *GitFetcher) FetchModule(ctx context.Context, modulePath, version, crede
 		return "", err
 	}
 
-	// Create context with timeout
 	ctx, cancel := context.WithTimeout(ctx, g.timeout)
 	defer cancel()
 
-	// Parse module path to extract repository URL
 	repoURL, err := g.modulePathToRepoURL(modulePath)
 	if err != nil {
 		return "", err
 	}
 
-	// Create temporary directory for this clone
 	cloneDir, err := os.MkdirTemp(g.workDir, "gohoarder-git-*")
 	if err != nil {
 		return "", fmt.Errorf("failed to create temp directory: %w", err)
@@ -89,7 +86,6 @@ func (g *GitFetcher) FetchModule(ctx context.Context, modulePath, version, crede
 		Str("clone_dir", cloneDir).
 		Msg("Fetching module from git")
 
-	// Set up credentials
 	credentialHelper, cleanup, err := g.setupCredentials(repoURL, modulePath, credentials)
 	if err != nil {
 		_ = os.RemoveAll(cloneDir) // #nosec G104 -- Cleanup
@@ -97,17 +93,14 @@ func (g *GitFetcher) FetchModule(ctx context.Context, modulePath, version, crede
 	}
 	defer cleanup()
 
-	// Try shallow clone with specific version first (fastest)
 	if err := g.shallowClone(ctx, repoURL, version, cloneDir, credentialHelper); err != nil {
 		log.Debug().Err(err).Msg("Shallow clone failed, trying full clone")
 
-		// Fallback to full clone
 		if err := g.fullClone(ctx, repoURL, cloneDir, credentialHelper); err != nil {
 			_ = os.RemoveAll(cloneDir) // #nosec G104 -- Cleanup
 			return "", fmt.Errorf("git clone failed: %w", err)
 		}
 
-		// Checkout specific version
 		if err := g.checkout(ctx, cloneDir, version); err != nil {
 			_ = os.RemoveAll(cloneDir) // #nosec G104 -- Cleanup
 			return "", fmt.Errorf("git checkout failed: %w", err)
@@ -129,23 +122,19 @@ func (g *GitFetcher) FetchModule(ctx context.Context, modulePath, version, crede
 //	github.com/user/repo → https://github.com/user/repo.git
 //	gitlab.com/group/project → https://gitlab.com/group/project.git
 func (g *GitFetcher) modulePathToRepoURL(modulePath string) (string, error) {
-	// Remove any path components after the repository
 	// e.g., github.com/user/repo/v2 → github.com/user/repo
 	parts := strings.Split(modulePath, "/")
 	if len(parts) < 3 {
 		return "", fmt.Errorf("invalid module path: %s", modulePath)
 	}
 
-	// For github.com, gitlab.com, bitbucket.org, etc.
 	// Format: host/owner/repo
 	host := parts[0]
 	owner := parts[1]
 	repo := parts[2]
 
-	// NOTE: Go module major-version suffixes appear as separate path
-	// segments (e.g. "github.com/owner/repo/v2"), never as a "v" prefix on
-	// the repo name. Stripping a leading "v" from the repo segment would
-	// corrupt legitimate names like "vault", "vitess", "vim-go".
+	// Major-version suffixes are their own path segment ("repo/v2"), so never strip a leading "v" from
+	// the repo name: "vault" and "vim-go" are real names.
 
 	repoURL := fmt.Sprintf("https://%s/%s/%s.git", host, owner, repo)
 	return repoURL, nil
@@ -157,7 +146,6 @@ func (g *GitFetcher) setupCredentials(repoURL, modulePath, credentials string) (
 	env := make(map[string]string)
 	cleanup := func() {}
 
-	// Priority 1: Check credential store for pattern-based credentials
 	if g.credStore != nil {
 		username, token, found := g.credStore.GetCredentialsForModule(modulePath)
 		if found {
@@ -168,29 +156,24 @@ func (g *GitFetcher) setupCredentials(repoURL, modulePath, credentials string) (
 		}
 	}
 
-	// Priority 2: Use credentials from HTTP Authorization header (if provided)
 	if credentials != "" {
 		log.Debug().Msg("Using credentials from Authorization header")
 		return g.createTempNetrcFromHeader(repoURL, credentials)
 	}
 
-	// Priority 3: Rely on system git config (.netrc, etc.)
 	log.Debug().Msg("No credentials provided, using system git config")
 	return env, cleanup, nil
 }
 
 // createTempNetrc creates a temporary .netrc file with the provided credentials
 func (g *GitFetcher) createTempNetrc(repoURL, username, token string) (map[string]string, func(), error) {
-	// Create temporary .netrc file
 	tempDir, err := os.MkdirTemp("", "gohoarder-netrc-*")
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create temp netrc directory: %w", err)
 	}
 
-	// Extract host from repo URL
 	host := g.extractHost(repoURL)
 
-	// Create .netrc file
 	netrcPath := filepath.Join(tempDir, ".netrc")
 	netrcContent := fmt.Sprintf("machine %s\nlogin %s\npassword %s\n", host, username, token)
 	if err := os.WriteFile(netrcPath, []byte(netrcContent), 0600); err != nil {
@@ -214,13 +197,11 @@ func (g *GitFetcher) createTempNetrc(repoURL, username, token string) (map[strin
 
 // createTempNetrcFromHeader creates a temporary .netrc from Authorization header credentials
 func (g *GitFetcher) createTempNetrcFromHeader(repoURL, credentials string) (map[string]string, func(), error) {
-	// Extract token from credentials
 	token := strings.TrimPrefix(credentials, "Bearer ")
 	token = strings.TrimPrefix(token, "Token ")
 	token = strings.TrimPrefix(token, "Private-Token ")
 
 	if token == "" || token == credentials {
-		// Not in expected format, rely on system config
 		log.Debug().Msg("Credentials not in Bearer/Token format, using system git config")
 		return make(map[string]string), func() {}, nil
 	}
@@ -241,7 +222,6 @@ func (g *GitFetcher) extractHost(repoURL string) string {
 		return "bitbucket.org"
 	}
 
-	// Generic extraction
 	parts := strings.Split(repoURL, "/")
 	if len(parts) >= 3 {
 		return strings.TrimPrefix(parts[2], "//")

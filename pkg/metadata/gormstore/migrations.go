@@ -35,13 +35,8 @@ func GetMigrations() []*gormigrate.Migration {
 		//     },
 		// },
 		{
-			// Behavior change: aggregation worker now deletes raw download_events
-			// in the same transaction as the hourly aggregation, using the same
-			// cutoff. This prevents double-counting in multi-replica deployments
-			// where the previous logic kept events for 24h and re-aggregated
-			// them every run. No schema change required; we purge any stale
-			// events older than the current aggregation cutoff so the new
-			// invariant (events ⇔ unaggregated) holds from now on.
+			// Purge events older than the aggregation cutoff: aggregation assumes that every event left in
+			// download_events is not yet counted.
 			ID: "202604280001",
 			Migrate: func(tx *gorm.DB) error {
 				cutoff := time.Now().Add(-5 * time.Minute)

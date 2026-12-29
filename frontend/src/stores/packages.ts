@@ -87,7 +87,6 @@ export const usePackageStore = defineStore('packages', () => {
     try {
       const url = registry ? `/api/stats?registry=${registry}` : '/api/stats'
       const response = await axios.get(url)
-      // Only update stats if we got valid data
       if (response.data && response.data.stats) {
         stats.value = response.data.stats
         registries.value = response.data.registries || {}

@@ -3,7 +3,6 @@ import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import { themeBootScript } from '@perfect-design/ui/stores/theme-boot'
 
-// Get backend URL from environment or use default
 const BACKEND_URL = process.env.VITE_BACKEND_URL || 'http://localhost:8080'
 const WS_ORIGIN = process.env.VITE_WS_ORIGIN
 const FRONTEND_PORT = parseInt(process.env.VITE_PORT || '5173')

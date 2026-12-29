@@ -4,7 +4,7 @@
  * Backend (pkg/websocket/server.go) emits envelopes shaped like:
  *   { "type": "package_cached", "timestamp": "2026-04-28T12:34:56Z", "data": {...} }
  *
- * We normalize this into RealtimeEvent { type, payload, timestamp(number ms) }.
+ * RealtimeEvent is { type, payload, timestamp } with the timestamp in ms.
  */
 
 export type EventType =

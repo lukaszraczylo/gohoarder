@@ -66,9 +66,7 @@ export const useRealtimeStore = defineStore('realtime', () => {
   }
 
   function connect(url?: string): void {
-    // Bail in SSR / non-browser test environments where there is no
-    // WebSocket constructor. Keeps Dashboard.spec.ts (which mounts the
-    // component without a WS stub) from leaking timers.
+    // Without a WebSocket constructor (SSR, tests) do nothing, so no timer leaks.
     const hasWS =
       typeof globalThis !== 'undefined' &&
       typeof (globalThis as { WebSocket?: unknown }).WebSocket !== 'undefined'

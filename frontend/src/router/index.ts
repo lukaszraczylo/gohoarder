@@ -18,7 +18,7 @@ export const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
-    // Separate route for package details - supports names with slashes (Go packages)
+    // Repeatable `name`: Go module paths contain slashes.
     path: '/package/:registry/:name+/:version',
     name: 'package-details',
     component: () => import('../components/PackageDetails.vue'),

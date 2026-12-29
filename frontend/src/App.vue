@@ -22,7 +22,7 @@ onMounted(() => {
       >Skip to main content</a
     >
     <!-- px-6 on the bar equals the sidebar nav's p-3 plus the link's px-3, so the brand icon sits over the nav icons. -->
-    <!-- AppShell wraps its #header slot in its own <header> and AppHeader renders one too; outside the shell there is one banner. -->
+    <!-- Outside AppShell: its #header slot adds a second <header>. -->
     <AppHeader sticky mobile-variant="sheet" class="[&>div]:h-(--header-h) [&>div]:px-6">
       <template #brand>
         <Icon :icon="faBoxOpen" size="lg" class="text-primary" />

@@ -245,14 +245,12 @@ const showKeyDialog = ref(false)
 const filteredBypasses = computed(() => {
   let filtered = bypasses.value
 
-  // Filter by active/expired
   if (activeFilter.value === 'active') {
     filtered = filtered.filter(b => b.active && !isExpired(b.expires_at))
   } else if (activeFilter.value === 'expired') {
     filtered = filtered.filter(b => isExpired(b.expires_at))
   }
 
-  // Filter by type
   if (typeFilter.value !== 'all') {
     filtered = filtered.filter(b => b.type === typeFilter.value)
   }
@@ -352,7 +350,6 @@ async function submitBypass() {
 
   try {
     if (editingBypass.value) {
-      // Update existing bypass
       await axios.patch(
         `/api/admin/bypasses/${editingBypass.value.id}`,
         {
@@ -368,7 +365,6 @@ async function submitBypass() {
       )
       toasts.success('Bypass updated')
     } else {
-      // Create new bypass
       await axios.post(
         '/api/admin/bypasses',
         {

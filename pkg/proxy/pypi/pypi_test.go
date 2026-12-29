@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/lukaszraczylo/gohoarder/pkg/auth"
@@ -164,41 +163,21 @@ func TestExtractPackageFileInfo(t *testing.T) {
 	}
 }
 
-// TestCacheVersionUniquePerArtifact asserts that distinct PyPI artifacts of
-// the same logical version produce distinct cache keys, and that the bare
-// version returned for logging stays stable.
-func TestCacheVersionUniquePerArtifact(t *testing.T) {
-	// Three wheels of the same version differing only in build/tag, plus a
-	// .zip and a .metadata file for the same version. The cache key uses the
-	// full unique basename, so keys must all differ; the extracted version
-	// must remain the bare stable version for logging/bypass logic.
-	paths := []string{
+// One release has many files, so each needs its own cache entry.
+func TestEachFileOfAReleaseIsCachedSeparately(t *testing.T) {
+	h := newUpstreamHandler(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(r.URL.Path)) // #nosec G705 -- test upstream, plain text body
+	})
+	for _, path := range []string{
 		"/foo/foo-1.0.0-cp312-cp312-manylinux.whl",
 		"/foo/foo-1.0.0-cp311-cp311-manylinux.whl",
-		"/foo/foo-1.0.0-py3-none-any.whl",
 		"/foo/foo-1.0.0.zip",
-		"/foo/foo-1.0.0.metadata",
-	}
-
-	seenKeys := make(map[string]bool)
-	for _, path := range paths {
-		_, ver := extractPackageFileInfo(path)
-		if ver != "1.0.0" {
-			t.Errorf("extractPackageFileInfo(%q) version = %q, want stable %q", path, ver, "1.0.0")
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK || w.Body.String() != path {
+			t.Errorf("%s: status = %d, body = %q, want its own content", path, w.Code, w.Body.String())
 		}
-
-		filename := path
-		if i := strings.LastIndex(filename, "/"); i >= 0 {
-			filename = filename[i+1:]
-		}
-		if seenKeys[filename] {
-			t.Errorf("cache key %q duplicated across artifacts", filename)
-		}
-		seenKeys[filename] = true
-	}
-
-	if len(seenKeys) != len(paths) {
-		t.Errorf("expected %d distinct cache keys, got %d", len(paths), len(seenKeys))
 	}
 }
 

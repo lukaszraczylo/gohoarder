@@ -1,17 +1,14 @@
 #!/bin/bash
 set -e
 
-# Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
-# Configuration
 GOHOARDER_URL="${GOHOARDER_URL:-}"
 TEMP_DIR="/tmp/gohoarder-test-$$"
 
-# Cleanup function
 cleanup() {
     echo ""
     echo "Cleaning up temporary directories..."
@@ -19,9 +16,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Auto-detect gohoarder URL if not set
 if [ -z "$GOHOARDER_URL" ]; then
-    # Try to read port from config.yaml
     if [ -f "config.yaml" ]; then
         PORT=$(grep "^  port:" config.yaml | awk '{print $2}')
         if [ -n "$PORT" ]; then
@@ -29,7 +24,6 @@ if [ -z "$GOHOARDER_URL" ]; then
         fi
     fi
 
-    # Fallback to default
     if [ -z "$GOHOARDER_URL" ]; then
         GOHOARDER_URL="http://localhost:8080"
     fi
@@ -41,7 +35,6 @@ echo "GoHoarder URL: $GOHOARDER_URL"
 echo "========================================="
 echo ""
 
-# Check if gohoarder is running
 if ! curl -s -f "$GOHOARDER_URL/api/stats" > /dev/null 2>&1; then
     echo -e "${RED}ERROR: gohoarder is not running at $GOHOARDER_URL${NC}"
     echo ""
@@ -55,7 +48,6 @@ fi
 echo -e "${GREEN}✓ gohoarder is running${NC}"
 echo ""
 
-# Create temp directories
 mkdir -p "$TEMP_DIR/npm" "$TEMP_DIR/pypi" "$TEMP_DIR/go"
 
 #
@@ -135,8 +127,7 @@ go_packages=(
 for pkg_info in "${go_packages[@]}"; do
     IFS=':' read -r pkg desc <<< "$pkg_info"
     echo -n "  • $pkg ($desc)... "
-    # Removed ",direct" fallback to enforce security scanning
-    # Packages will fail if blocked (same behavior as pip/npm/pnpm/yarn)
+    # No ",direct" fallback: a blocked module must fail, not bypass the proxy.
     if GOPROXY="$GOHOARDER_URL/go" go get "$pkg" > /dev/null 2>&1; then
         echo -e "${GREEN}✓${NC}"
     else

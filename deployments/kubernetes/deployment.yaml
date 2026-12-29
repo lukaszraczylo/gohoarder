@@ -35,23 +35,19 @@ spec:
           value: /etc/gohoarder/config.yaml
 
         volumeMounts:
-        # Configuration file
         - name: config
           mountPath: /etc/gohoarder/config.yaml
           subPath: config.yaml
           readOnly: true
 
-        # Git credentials (pattern-based)
         - name: git-credentials
           mountPath: /etc/gohoarder/git-credentials.json
           subPath: credentials.json
           readOnly: true
 
-        # Persistent storage for cache
         - name: cache
           mountPath: /var/lib/gohoarder/cache
 
-        # Persistent storage for metadata database
         - name: metadata
           mountPath: /var/lib/gohoarder
 
@@ -82,23 +78,19 @@ spec:
           failureThreshold: 3
 
       volumes:
-      # ConfigMap with application configuration
       - name: config
         configMap:
           name: gohoarder-config
 
-      # Secret with git credentials
       - name: git-credentials
         secret:
           secretName: gohoarder-git-credentials
           defaultMode: 0400  # Read-only for owner
 
-      # PersistentVolumeClaim for cache
       - name: cache
         persistentVolumeClaim:
           claimName: gohoarder-cache-pvc
 
-      # PersistentVolumeClaim for metadata
       - name: metadata
         persistentVolumeClaim:
           claimName: gohoarder-metadata-pvc

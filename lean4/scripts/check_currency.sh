@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fails when a Go file cited by the Lean model changed in the range with no change under lean4/.
+# Fails when a file cited by the Lean model is missing, or changed in the range with no change under lean4/.
 # Usage: lean4/scripts/check_currency.sh [base-ref]   (default origin/main)
 set -eu
 

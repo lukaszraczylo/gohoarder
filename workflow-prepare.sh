@@ -9,10 +9,8 @@ echo "Host OS: $(uname -s)"
 echo "Target GOOS: ${TARGET_GOOS:-auto}"
 echo "Target GOARCH: ${TARGET_GOARCH:-auto}"
 
-# Detect host OS
 HOST_OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 
-# Install SQLite development headers based on platform
 case "$HOST_OS" in
     linux*)
         echo "Installing SQLite development headers for Linux..."
@@ -32,8 +30,7 @@ case "$HOST_OS" in
 
     darwin*)
         echo "Installing SQLite for macOS..."
-        # macOS usually has SQLite via Xcode Command Line Tools
-        # but ensure it's available via Homebrew if needed
+        # Xcode Command Line Tools usually provide SQLite; Homebrew is the fallback.
         if ! pkg-config --exists sqlite3; then
             brew install sqlite3
         fi
@@ -42,7 +39,6 @@ case "$HOST_OS" in
 
     mingw*|msys*|cygwin*)
         echo "Installing SQLite for Windows..."
-        # Download SQLite amalgamation for Windows
         SQLITE_VERSION="3470200"
         SQLITE_YEAR="2024"
         SQLITE_DIR="/c/sqlite"
@@ -67,7 +63,6 @@ case "$HOST_OS" in
         ;;
 esac
 
-# Verify SQLite is available
 echo ""
 echo "=== Verifying SQLite availability ==="
 if pkg-config --exists sqlite3; then

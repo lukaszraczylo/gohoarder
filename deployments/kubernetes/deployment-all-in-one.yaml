@@ -8,7 +8,7 @@
 # kubectl apply -f deployment-all-in-one.yaml -n gohoarder
 #
 # Prerequisites:
-# - Kubernetes 1.19+
+# - Kubernetes 1.23+ (autoscaling/v2)
 # - Ingress controller (nginx, traefik, etc.)
 # - Persistent volume provisioner
 # - Optional: cert-manager for TLS certificates
@@ -39,7 +39,6 @@ data:
   #   ...
 
 ---
-# PersistentVolumeClaim for cache storage
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -50,14 +49,13 @@ metadata:
     app.kubernetes.io/component: storage
 spec:
   accessModes:
-    - ReadWriteMany  # server and scanner pods share it
+    - ReadWriteMany  # the server replicas and the scanner share it
   resources:
     requests:
       storage: 100Gi
-  # storageClassName: your-storage-class  # Specify your storage class
+  # storageClassName: your-storage-class
 
 ---
-# PersistentVolumeClaim for metadata storage
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -75,7 +73,6 @@ spec:
   # storageClassName: your-storage-class
 
 ---
-# Deployment - Application Server
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -161,7 +158,6 @@ spec:
           name: gohoarder-config
 
 ---
-# Service - Application Server
 apiVersion: v1
 kind: Service
 metadata:
@@ -186,7 +182,6 @@ spec:
     app.kubernetes.io/component: server
 
 ---
-# Deployment - Frontend
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -249,7 +244,6 @@ spec:
             memory: 256Mi
 
 ---
-# Service - Frontend
 apiVersion: v1
 kind: Service
 metadata:
@@ -270,7 +264,7 @@ spec:
     app.kubernetes.io/component: frontend
 
 ---
-# Deployment - Scanner (Optional)
+# Optional
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -332,7 +326,6 @@ spec:
           name: gohoarder-config
 
 ---
-# Ingress - Expose via domain
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -342,7 +335,6 @@ metadata:
     app.kubernetes.io/name: gohoarder
     app.kubernetes.io/component: ingress
   annotations:
-    # Nginx ingress annotations
     nginx.ingress.kubernetes.io/proxy-body-size: "500m"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
@@ -370,7 +362,6 @@ spec:
   #   secretName: gohoarder-tls
 
 ---
-# HorizontalPodAutoscaler - Server
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -401,7 +392,6 @@ spec:
         averageUtilization: 80
 
 ---
-# HorizontalPodAutoscaler - Frontend
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:

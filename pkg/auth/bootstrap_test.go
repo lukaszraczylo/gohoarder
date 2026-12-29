@@ -58,11 +58,9 @@ func TestBootstrapAdminFromEnv_FreshStore_CreatesAdmin(t *testing.T) {
 	if created.ID == "" {
 		t.Errorf("ID empty")
 	}
-	// Hash must verify against the raw env value.
 	if err := bcrypt.CompareHashAndPassword([]byte(created.KeyHash), []byte(raw)); err != nil {
 		t.Errorf("bcrypt mismatch: %v", err)
 	}
-	// Hash must NOT equal the raw key (would indicate plaintext storage).
 	if created.KeyHash == raw {
 		t.Errorf("KeyHash equals raw key — plaintext storage bug")
 	}
@@ -71,7 +69,6 @@ func TestBootstrapAdminFromEnv_FreshStore_CreatesAdmin(t *testing.T) {
 func TestBootstrapAdminFromEnv_AdminAlreadyExists_Idempotent(t *testing.T) {
 	t.Setenv(BootstrapAdminEnvVar, "another-secret")
 	store := newFakeStore()
-	// Pre-existing admin.
 	_ = store.SaveAPIKey(context.Background(), &metadata.APIKey{
 		ID:        "existing-admin",
 		KeyHash:   "$2a$04$dummy",
@@ -94,7 +91,6 @@ func TestBootstrapAdminFromEnv_AdminAlreadyExists_Idempotent(t *testing.T) {
 func TestBootstrapAdminFromEnv_RevokedAdmin_StillCreatesNewOne(t *testing.T) {
 	t.Setenv(BootstrapAdminEnvVar, "fresh-secret")
 	store := newFakeStore()
-	// Revoked admin should NOT count as "admin already exists".
 	_ = store.SaveAPIKey(context.Background(), &metadata.APIKey{
 		ID:        "old-admin",
 		KeyHash:   "x",

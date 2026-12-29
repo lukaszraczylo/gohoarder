@@ -24,8 +24,8 @@ func (s *policyBlocker) CheckVulnerabilities(context.Context, string, string, st
 	return true, "blocked by policy", nil
 }
 
-// Only Go's .mod and .info files are exempt from scanning; a package of any
-// other registry whose name ends in .mod or .info is a real package.
+// A .mod or .info name suffix exempts only Go entries from scanning; in other registries it is a real
+// package name.
 func TestCacheHitScansPackagesNamedLikeGoMetadata(t *testing.T) {
 	tests := []struct {
 		registry, name, version string

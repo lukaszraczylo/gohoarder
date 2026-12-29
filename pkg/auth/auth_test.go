@@ -11,9 +11,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// fakeStore is a minimal in-memory metadata.MetadataStore. Only the API key
-// methods are exercised; everything else returns ErrNotImplemented to make
-// accidental calls obvious.
+// fakeStore stores API keys in memory; every other method returns ErrNotImplemented.
 type fakeStore struct {
 	keys        map[string]*metadata.APIKey
 	saveErr     error
@@ -102,8 +100,6 @@ func (f *fakeStore) UpdateAPIKeyLastUsed(ctx context.Context, id string, t time.
 	return nil
 }
 
-// All other methods are unreachable from auth.Manager — return ErrNotImplemented
-// so accidental usage in future tests fails loudly.
 func (f *fakeStore) SavePackage(context.Context, *metadata.Package) error {
 	return metadata.ErrNotImplemented
 }
@@ -269,7 +265,6 @@ func TestManager_RevokeAPIKey_StoreFailure_KeepsInMemory(t *testing.T) {
 func TestManager_Load_HydratesFromStore(t *testing.T) {
 	store := newFakeStore()
 
-	// Pre-populate the store directly.
 	for _, tc := range []struct {
 		id      string
 		role    string
@@ -353,8 +348,6 @@ func TestManager_ValidateAPIKey_RejectsUnknown(t *testing.T) {
 }
 
 func TestManager_InMemoryMode_StillWorks(t *testing.T) {
-	// Back-compat: the legacy New() constructor must continue working
-	// without a store.
 	m := New()
 	defer m.Close()
 	apiKey, raw, err := m.GenerateAPIKey("legacy", RoleReadOnly, nil)

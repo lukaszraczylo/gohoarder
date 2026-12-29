@@ -18,7 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeBroadcaster records BroadcastEvent calls for assertions.
 type fakeBroadcaster struct {
 	events []fakeBroadcastEvent
 	mu     sync.Mutex
@@ -52,7 +51,6 @@ func (f *fakeBroadcaster) typesOnly() []string {
 	return out
 }
 
-// MockStorageBackend is a mock for storage.StorageBackend
 type MockStorageBackend struct {
 	mock.Mock
 }
@@ -114,7 +112,6 @@ func (m *MockStorageBackend) Close() error {
 	return args.Error(0)
 }
 
-// MockMetadataStore is a mock for metadata.MetadataStore
 type MockMetadataStore struct {
 	mock.Mock
 }
@@ -294,7 +291,6 @@ func (m *MockMetadataStore) UpdateAPIKeyLastUsed(ctx context.Context, id string,
 	return metadata.ErrNotImplemented
 }
 
-// TestNew tests cache manager creation
 func TestNew(t *testing.T) {
 	tests := []struct {
 		storage     storage.StorageBackend
@@ -304,7 +300,6 @@ func TestNew(t *testing.T) {
 		config      Config
 		wantErr     bool
 	}{
-		// GOOD: Valid configuration
 		{
 			name:     "valid config with defaults",
 			storage:  &MockStorageBackend{},
@@ -324,7 +319,6 @@ func TestNew(t *testing.T) {
 			},
 			wantErr: false,
 		},
-		// WRONG: Missing required components
 		{
 			name:        "nil storage",
 			storage:     nil,
@@ -341,7 +335,6 @@ func TestNew(t *testing.T) {
 			wantErr:     true,
 			errContains: "metadata store is required",
 		},
-		// EDGE: Both nil
 		{
 			name:        "both nil",
 			storage:     nil,
@@ -350,7 +343,6 @@ func TestNew(t *testing.T) {
 			wantErr:     true,
 			errContains: "storage backend is required",
 		},
-		// EDGE: Zero values get defaults
 		{
 			name:     "zero config gets defaults",
 			storage:  &MockStorageBackend{},
@@ -374,7 +366,6 @@ func TestNew(t *testing.T) {
 				require.NoError(t, err)
 				require.NotNil(t, manager)
 
-				// Verify defaults were set
 				if tt.config.DefaultTTL == 0 {
 					assert.Equal(t, 24*time.Hour, manager.config.DefaultTTL)
 				}
@@ -392,7 +383,6 @@ func TestNew(t *testing.T) {
 	}
 }
 
-// TestGet tests cache retrieval with various scenarios
 func TestGet(t *testing.T) {
 	tests := []struct {
 		setupMock     func(*MockStorageBackend, *MockMetadataStore)
@@ -405,7 +395,6 @@ func TestGet(t *testing.T) {
 		wantFromCache bool
 		wantErr       bool
 	}{
-		// GOOD: Cache hit
 		{
 			name:        "cache hit - package exists and valid",
 			registry:    "npm",
@@ -431,7 +420,6 @@ func TestGet(t *testing.T) {
 			wantFromCache: true,
 			wantErr:       false,
 		},
-		// GOOD: Cache miss - fetch from upstream
 		{
 			name:        "cache miss - fetch from upstream",
 			registry:    "npm",
@@ -451,7 +439,6 @@ func TestGet(t *testing.T) {
 			wantFromCache: false,
 			wantErr:       false,
 		},
-		// WRONG: Expired package
 		{
 			name:        "expired package - re-fetch",
 			registry:    "npm",
@@ -459,7 +446,7 @@ func TestGet(t *testing.T) {
 			version:     "1.0.0",
 			setupMock: func(s *MockStorageBackend, m *MockMetadataStore) {
 				now := time.Now()
-				expiresAt := now.Add(-1 * time.Hour) // Expired 1 hour ago
+				expiresAt := now.Add(-1 * time.Hour)
 				pkg := &metadata.Package{
 					ID:         "test-id",
 					Registry:   "npm",
@@ -483,7 +470,6 @@ func TestGet(t *testing.T) {
 			wantFromCache: false,
 			wantErr:       false,
 		},
-		// BAD: Fetch function is nil and package not cached
 		{
 			name:        "nil fetch function and not cached",
 			registry:    "npm",
@@ -496,7 +482,6 @@ func TestGet(t *testing.T) {
 			wantErr:     true,
 			errContains: "package not found and no fetch function provided",
 		},
-		// BAD: Upstream fetch fails
 		{
 			name:        "upstream fetch error",
 			registry:    "npm",
@@ -511,7 +496,6 @@ func TestGet(t *testing.T) {
 			wantErr:     true,
 			errContains: "failed to fetch from upstream",
 		},
-		// EDGE: Metadata exists but storage missing
 		{
 			name:        "metadata exists but storage missing - inconsistency",
 			registry:    "npm",
@@ -529,13 +513,11 @@ func TestGet(t *testing.T) {
 					ExpiresAt:  &expiresAt,
 				}
 				m.On("GetPackage", mock.Anything, "npm", "inconsistent", "1.0.0").Return(pkg, nil)
-				// First Get fails (storage missing)
 				s.On("Get", mock.Anything, "npm/inconsistent/1.0.0").Return(nil, errors.New("not found")).Once()
 				m.On("DeletePackage", mock.Anything, "npm", "inconsistent", "1.0.0").Return(nil)
 				s.On("GetQuota", mock.Anything).Return(&storage.QuotaInfo{Used: 100, Available: 900, Limit: 1000}, nil)
 				s.On("Put", mock.Anything, "npm/inconsistent/1.0.0", mock.Anything, mock.Anything).Return(nil)
 				m.On("SavePackage", mock.Anything, mock.Anything).Return(nil)
-				// Second Get succeeds (after re-storing)
 				s.On("Get", mock.Anything, "npm/inconsistent/1.0.0").Return(io.NopCloser(strings.NewReader("recovered data")), nil).Once()
 				m.On("UpdateDownloadCount", mock.Anything, "npm", "inconsistent", "1.0.0").Return(nil)
 			},
@@ -545,7 +527,6 @@ func TestGet(t *testing.T) {
 			wantFromCache: false,
 			wantErr:       false,
 		},
-		// EDGE: Storage save fails
 		{
 			name:        "storage save fails",
 			registry:    "npm",
@@ -562,7 +543,6 @@ func TestGet(t *testing.T) {
 			wantErr:     true,
 			errContains: "storage error",
 		},
-		// EDGE: Metadata save fails (should cleanup storage)
 		{
 			name:        "metadata save fails - storage cleanup",
 			registry:    "npm",
@@ -612,7 +592,6 @@ func TestGet(t *testing.T) {
 				require.NotNil(t, entry)
 				assert.Equal(t, tt.wantFromCache, entry.FromCache)
 				assert.NotNil(t, entry.Data)
-				// Read and verify data exists
 				data, _ := io.ReadAll(entry.Data)
 				assert.NotEmpty(t, data)
 			}
@@ -623,7 +602,6 @@ func TestGet(t *testing.T) {
 	}
 }
 
-// TestDelete tests package deletion
 func TestDelete(t *testing.T) {
 	tests := []struct {
 		setupMock   func(*MockStorageBackend, *MockMetadataStore)
@@ -634,7 +612,6 @@ func TestDelete(t *testing.T) {
 		errContains string
 		wantErr     bool
 	}{
-		// GOOD: Successful deletion
 		{
 			name:        "successful deletion",
 			registry:    "npm",
@@ -654,7 +631,6 @@ func TestDelete(t *testing.T) {
 			},
 			wantErr: false,
 		},
-		// WRONG: Package not found
 		{
 			name:        "package not found",
 			registry:    "npm",
@@ -666,7 +642,6 @@ func TestDelete(t *testing.T) {
 			wantErr:     true,
 			errContains: "not found",
 		},
-		// EDGE: Storage delete fails but metadata succeeds
 		{
 			name:        "storage delete fails",
 			registry:    "npm",
@@ -684,9 +659,8 @@ func TestDelete(t *testing.T) {
 				s.On("Delete", mock.Anything, "npm/storage-fail/1.0.0").Return(errors.New("storage error"))
 				m.On("DeletePackage", mock.Anything, "npm", "storage-fail", "1.0.0").Return(nil)
 			},
-			wantErr: false, // Metadata delete still succeeds
+			wantErr: false, // a failed blob delete does not fail Delete
 		},
-		// EDGE: Metadata delete fails
 		{
 			name:        "metadata delete fails",
 			registry:    "npm",
@@ -739,7 +713,6 @@ func TestDelete(t *testing.T) {
 	}
 }
 
-// TestHealth tests health check functionality
 func TestHealth(t *testing.T) {
 	tests := []struct {
 		setupMock   func(*MockStorageBackend, *MockMetadataStore)
@@ -747,7 +720,6 @@ func TestHealth(t *testing.T) {
 		errContains string
 		wantErr     bool
 	}{
-		// GOOD: Both healthy
 		{
 			name: "both storage and metadata healthy",
 			setupMock: func(s *MockStorageBackend, m *MockMetadataStore) {
@@ -756,7 +728,6 @@ func TestHealth(t *testing.T) {
 			},
 			wantErr: false,
 		},
-		// WRONG: Storage unhealthy
 		{
 			name: "storage unhealthy",
 			setupMock: func(s *MockStorageBackend, m *MockMetadataStore) {
@@ -765,7 +736,6 @@ func TestHealth(t *testing.T) {
 			wantErr:     true,
 			errContains: "storage health check failed",
 		},
-		// WRONG: Metadata unhealthy
 		{
 			name: "metadata unhealthy",
 			setupMock: func(s *MockStorageBackend, m *MockMetadataStore) {
@@ -775,7 +745,6 @@ func TestHealth(t *testing.T) {
 			wantErr:     true,
 			errContains: "metadata health check failed",
 		},
-		// BAD: Both unhealthy
 		{
 			name: "both unhealthy",
 			setupMock: func(s *MockStorageBackend, m *MockMetadataStore) {
@@ -816,7 +785,6 @@ func TestHealth(t *testing.T) {
 	}
 }
 
-// TestGetStats tests statistics retrieval
 func TestGetStats(t *testing.T) {
 	mockStorage := &MockStorageBackend{}
 	mockMetadata := &MockMetadataStore{}
@@ -841,14 +809,12 @@ func TestGetStats(t *testing.T) {
 	mockMetadata.AssertExpectations(t)
 }
 
-// TestClose tests manager cleanup
 func TestClose(t *testing.T) {
 	tests := []struct {
 		setupMock func(*MockStorageBackend, *MockMetadataStore)
 		name      string
 		wantErr   bool
 	}{
-		// GOOD: Clean close
 		{
 			name: "both close successfully",
 			setupMock: func(s *MockStorageBackend, m *MockMetadataStore) {
@@ -857,7 +823,6 @@ func TestClose(t *testing.T) {
 			},
 			wantErr: false,
 		},
-		// WRONG: Storage close fails
 		{
 			name: "storage close fails",
 			setupMock: func(s *MockStorageBackend, m *MockMetadataStore) {
@@ -866,7 +831,6 @@ func TestClose(t *testing.T) {
 			},
 			wantErr: true,
 		},
-		// WRONG: Metadata close fails
 		{
 			name: "metadata close fails",
 			setupMock: func(s *MockStorageBackend, m *MockMetadataStore) {
@@ -875,7 +839,6 @@ func TestClose(t *testing.T) {
 			},
 			wantErr: true,
 		},
-		// BAD: Both close fail
 		{
 			name: "both close fail",
 			setupMock: func(s *MockStorageBackend, m *MockMetadataStore) {
@@ -912,7 +875,6 @@ func TestClose(t *testing.T) {
 	}
 }
 
-// TestEvict tests LRU eviction
 func TestEvict(t *testing.T) {
 	tests := []struct {
 		setupMock   func(*MockStorageBackend, *MockMetadataStore)
@@ -921,7 +883,6 @@ func TestEvict(t *testing.T) {
 		needed      int64
 		wantErr     bool
 	}{
-		// GOOD: Successful eviction
 		{
 			name:   "evict enough to free space",
 			needed: 200,
@@ -955,23 +916,21 @@ func TestEvict(t *testing.T) {
 			},
 			wantErr: false,
 		},
-		// EDGE: No packages to evict
 		{
 			name:   "no packages available to evict",
 			needed: 100,
 			setupMock: func(s *MockStorageBackend, m *MockMetadataStore) {
 				m.On("ListPackages", mock.Anything, mock.Anything).Return([]*metadata.Package{}, nil)
 			},
-			wantErr: false, // Doesn't error, just can't free enough
+			wantErr: false, // evict returns nil even when it frees too little
 		},
-		// EDGE: Eviction list error
 		{
 			name:   "list packages fails",
 			needed: 100,
 			setupMock: func(s *MockStorageBackend, m *MockMetadataStore) {
 				m.On("ListPackages", mock.Anything, mock.Anything).Return(nil, errors.New("list error"))
 			},
-			wantErr: false, // Doesn't error, just can't complete
+			wantErr: false, // evict swallows a list error
 		},
 	}
 
@@ -1005,7 +964,6 @@ func TestEvict(t *testing.T) {
 	}
 }
 
-// TestGenerateStorageKey tests storage key generation
 func TestGenerateStorageKey(t *testing.T) {
 	mockStorage := &MockStorageBackend{}
 	mockMetadata := &MockMetadataStore{}
@@ -1032,12 +990,10 @@ func TestGenerateStorageKey(t *testing.T) {
 	}
 }
 
-// TestConcurrentGet tests concurrent access doesn't cause data races
 func TestConcurrentGet(t *testing.T) {
 	mockStorage := &MockStorageBackend{}
 	mockMetadata := &MockMetadataStore{}
 
-	// Setup mocks for concurrent access
 	now := time.Now()
 	expiresAt := now.Add(24 * time.Hour)
 	pkg := &metadata.Package{
@@ -1051,7 +1007,7 @@ func TestConcurrentGet(t *testing.T) {
 		ExpiresAt:    &expiresAt,
 	}
 
-	// Use Maybe() to allow variable number of calls due to singleflight deduplication
+	// Maybe: singleflight makes the call count vary.
 	mockMetadata.On("GetPackage", mock.Anything, "npm", "concurrent", "1.0.0").Return(pkg, nil).Maybe()
 	mockStorage.On("Get", mock.Anything, "npm/concurrent/1.0.0").Return(
 		io.NopCloser(bytes.NewReader([]byte("test data"))), nil).Maybe()
@@ -1063,7 +1019,6 @@ func TestConcurrentGet(t *testing.T) {
 	ctx := context.Background()
 	const numGoroutines = 10
 
-	// Run concurrent gets
 	errs := make(chan error, numGoroutines)
 	for i := 0; i < numGoroutines; i++ {
 		go func() {
@@ -1072,18 +1027,14 @@ func TestConcurrentGet(t *testing.T) {
 		}()
 	}
 
-	// Collect results
 	for i := 0; i < numGoroutines; i++ {
 		err := <-errs
 		assert.NoError(t, err)
 	}
 
-	// Verify at least one call was made (singleflight may deduplicate others)
 	mockMetadata.AssertCalled(t, "GetPackage", mock.Anything, "npm", "concurrent", "1.0.0")
 }
 
-// TestBroadcaster_CacheHit verifies EventPackageDownloaded fires on a
-// cache-hit serve and no other events are emitted.
 func TestBroadcaster_CacheHit(t *testing.T) {
 	mockStorage := &MockStorageBackend{}
 	mockMetadata := &MockMetadataStore{}
@@ -1126,9 +1077,6 @@ func TestBroadcaster_CacheHit(t *testing.T) {
 	assert.Equal(t, true, payload["cache_hit"])
 }
 
-// TestBroadcaster_CacheMissStore verifies EventPackageCached fires on a
-// cache-miss-then-store path and EventPackageDownloaded does NOT fire
-// on that path (avoid double counting).
 func TestBroadcaster_CacheMissStore(t *testing.T) {
 	mockStorage := &MockStorageBackend{}
 	mockMetadata := &MockMetadataStore{}
@@ -1158,7 +1106,6 @@ func TestBroadcaster_CacheMissStore(t *testing.T) {
 	require.NotContains(t, types, string(websocket.EventPackageDownloaded),
 		"miss-then-fetch path should not emit EventPackageDownloaded")
 
-	// Inspect EventPackageCached payload.
 	var cachedEv *fakeBroadcastEvent
 	for i := range bc.events {
 		if bc.events[i].Type == string(websocket.EventPackageCached) {
@@ -1177,8 +1124,6 @@ func TestBroadcaster_CacheMissStore(t *testing.T) {
 	assert.Equal(t, "disabled", payload["scan_status"])
 }
 
-// TestBroadcaster_NoEmitOnError ensures error paths (storage Put fail,
-// metadata Save fail) do NOT emit EventPackageCached.
 func TestBroadcaster_NoEmitOnError(t *testing.T) {
 	t.Run("storage put fails", func(t *testing.T) {
 		mockStorage := &MockStorageBackend{}

@@ -226,13 +226,11 @@ func New(cfg config.SecurityConfig, metadataStore metadata.MetadataStore) (*Mana
 		return manager, nil
 	}
 
-	// Initialize Trivy scanner
 	if cfg.Scanners.Trivy.Enabled {
 		trivyScanner := trivy.New(cfg.Scanners.Trivy)
 		manager.RegisterScanner(trivyScanner)
 		log.Info().Msg("Trivy scanner enabled")
 
-		// Update database on startup if configured
 		if cfg.UpdateDBOnStartup {
 			if err := trivyScanner.UpdateDatabase(context.Background()); err != nil {
 				log.Warn().Err(err).Msg("Failed to update Trivy database on startup")
@@ -242,20 +240,17 @@ func New(cfg config.SecurityConfig, metadataStore metadata.MetadataStore) (*Mana
 		go trivyScanner.RefreshDatabase(manager.stopCh, cfg.Scanners.Trivy.DBUpdateInterval, !cfg.UpdateDBOnStartup)
 	}
 
-	// Initialize OSV scanner
 	if cfg.Scanners.OSV.Enabled {
 		osvScanner := osv.New(cfg.Scanners.OSV)
 		manager.RegisterScanner(osvScanner)
 		log.Info().Msg("OSV scanner enabled")
 	}
 
-	// Initialize Grype scanner
 	if cfg.Scanners.Grype.Enabled {
 		grypeScanner := grype.New(cfg.Scanners.Grype)
 		manager.RegisterScanner(grypeScanner)
 		log.Info().Msg("Grype scanner enabled")
 
-		// Update database on startup if configured
 		if cfg.UpdateDBOnStartup {
 			if err := grypeScanner.UpdateDatabase(context.Background()); err != nil {
 				log.Warn().Err(err).Msg("Failed to update Grype database on startup")
@@ -265,28 +260,24 @@ func New(cfg config.SecurityConfig, metadataStore metadata.MetadataStore) (*Mana
 		go grypeScanner.RefreshDatabase(manager.stopCh, cfg.Scanners.Grype.DBUpdateInterval, !cfg.UpdateDBOnStartup)
 	}
 
-	// Initialize govulncheck scanner
 	if cfg.Scanners.Govulncheck.Enabled {
 		govulncheckScanner := govulncheck.New(cfg.Scanners.Govulncheck)
 		manager.RegisterScanner(govulncheckScanner)
 		log.Info().Msg("govulncheck scanner enabled")
 	}
 
-	// Initialize npm-audit scanner
 	if cfg.Scanners.NpmAudit.Enabled {
 		npmAuditScanner := npmaudit.New(cfg.Scanners.NpmAudit)
 		manager.RegisterScanner(npmAuditScanner)
 		log.Info().Msg("npm-audit scanner enabled")
 	}
 
-	// Initialize pip-audit scanner
 	if cfg.Scanners.PipAudit.Enabled {
 		pipAuditScanner := pipaudit.New(cfg.Scanners.PipAudit)
 		manager.RegisterScanner(pipAuditScanner)
 		log.Info().Msg("pip-audit scanner enabled")
 	}
 
-	// Initialize GitHub Advisory Database scanner
 	if cfg.Scanners.GHSA.Enabled {
 		ghsaScanner := ghsa.New(cfg.Scanners.GHSA)
 		manager.RegisterScanner(ghsaScanner)
@@ -330,7 +321,6 @@ func (m *Manager) scan(ctx context.Context, registry, packageName, version strin
 
 	scanVersion := m.scanVersion(ctx, registry, packageName, version)
 
-	// Collect results from all scanners
 	var scanResults []*metadata.ScanResult
 	scannerNames := make([]string, 0)
 	var infraFailures, otherFailures int
@@ -444,13 +434,11 @@ func (m *Manager) scan(ctx context.Context, registry, packageName, version strin
 		return nil
 	}
 
-	// Merge and deduplicate results from all scanners
 	mergedResult := m.mergeResults(scanResults, scannerNames)
 	// The store finds the package by its cache version, not the release version.
 	mergedResult.PackageVersion = version
 	mergedResult.DurationMs = int(time.Since(started).Milliseconds())
 
-	// Save consolidated result to metadata store
 	if err := m.metadataStore.SaveScanResult(ctx, mergedResult); err != nil {
 		log.Error().
 			Err(err).
@@ -510,7 +498,7 @@ func (m *Manager) mergeResults(results []*metadata.ScanResult, scannerNames []st
 
 	results, scannerNames = succeeded(results, scannerNames)
 
-	// Use first result as base, or the failure itself when none succeeded
+	// A failure is the base only when no scanner succeeded.
 	if len(results) == 0 {
 		return &metadata.ScanResult{
 			Status:          metadata.ScanStatusError,
@@ -537,7 +525,6 @@ func (m *Manager) mergeResults(results []*metadata.ScanResult, scannerNames []st
 	for i, result := range results {
 		scannerName := scannerNames[i]
 
-		// Track scanner details
 		merged.Details[scannerName] = result.Details
 
 		for _, vuln := range result.Vulnerabilities {
@@ -557,13 +544,11 @@ func (m *Manager) mergeResults(results []*metadata.ScanResult, scannerNames []st
 		}
 	}
 
-	// Convert to a slice and count severities
 	for _, vuln := range findings.list() {
 		merged.Vulnerabilities = append(merged.Vulnerabilities, vuln)
 		severityCounts[metadata.NormalizeSeverity(vuln.Severity)]++
 	}
 
-	// Update counts
 	merged.VulnerabilityCount = len(merged.Vulnerabilities)
 	merged.Details["severity_counts"] = severityCounts
 	merged.Details["deduplication_summary"] = fmt.Sprintf(
@@ -724,7 +709,6 @@ func (m *Manager) CheckVulnerabilities(ctx context.Context, registry, packageNam
 		return false, "", nil
 	}
 
-	// Get active CVE bypasses from database
 	bypasses, err := m.metadataStore.GetActiveCVEBypasses(ctx)
 	if err != nil {
 		log.Warn().Err(err).Msg("Failed to get CVE bypasses, continuing without bypasses")
@@ -737,21 +721,14 @@ func (m *Manager) CheckVulnerabilities(ctx context.Context, registry, packageNam
 		return false, "", nil
 	}
 
-	// Get latest scan result.
-	// SECURITY: Fail closed when no scan exists or backend errors.
-	// Previously this returned (false, "", nil) which allowed unscanned
-	// packages through — a fail-open bypass. Cache layer is expected to
-	// wait for the initial scan via SecurityScanned flag; once that flag
-	// is set, GetScanResult MUST return a record. A missing record at this
-	// point indicates either a cleared/lost scan or a transient error;
-	// either way we block.
+	// SECURITY: fail closed when the lookup fails or no record exists. The cache waits for
+	// SecurityScanned before it asks, so a missing record means a lost scan or a backend error.
 	result, err := m.metadataStore.GetScanResult(ctx, registry, packageName, version)
 	if err != nil {
 		var hErr *hoardererrors.Error
 		if stderrors.As(err, &hErr) && hErr.Code == hoardererrors.ErrCodeNotFound {
 			return m.missingScanDecision(registry, packageName, version)
 		}
-		// Real backend error (DB transient, etc.) — also block.
 		log.Warn().
 			Err(err).
 			Str("package", packageName).
@@ -854,7 +831,6 @@ func (m *Manager) evaluateScan(registry, packageName, version, releaseKey string
 		severityCounts = make(map[string]int)
 		remaining = 0
 		for _, vuln := range f.vulns {
-			// Check if this CVE is bypassed
 			if bypass, ok := metadata.BypassFor(bypassedCVEs, vuln); ok {
 				log.Debug().
 					Str("cve", vuln.ID).
@@ -870,39 +846,32 @@ func (m *Manager) evaluateScan(registry, packageName, version, releaseKey string
 		}
 	}
 
-	// Check against thresholds
 	thresholds := m.config.BlockThresholds
 
-	// Check critical
 	if thresholds.Critical >= 0 && severityCounts["CRITICAL"] > thresholds.Critical {
 		return true, fmt.Sprintf("Package has %d CRITICAL vulnerabilities (threshold: %d)",
 			severityCounts["CRITICAL"], thresholds.Critical), nil
 	}
 
-	// Check high
 	if thresholds.High >= 0 && severityCounts["HIGH"] > thresholds.High {
 		return true, fmt.Sprintf("Package has %d HIGH vulnerabilities (threshold: %d)",
 			severityCounts["HIGH"], thresholds.High), nil
 	}
 
-	// Check moderate (medium)
 	moderateCount := severityCounts["MODERATE"] + severityCounts["MEDIUM"] // Support both for backwards compatibility
 	if thresholds.Medium >= 0 && moderateCount > thresholds.Medium {
 		return true, fmt.Sprintf("Package has %d MODERATE vulnerabilities (threshold: %d)",
 			moderateCount, thresholds.Medium), nil
 	}
 
-	// Check low
 	if thresholds.Low >= 0 && severityCounts["LOW"] > thresholds.Low {
 		return true, fmt.Sprintf("Package has %d LOW vulnerabilities (threshold: %d)",
 			severityCounts["LOW"], thresholds.Low), nil
 	}
 
-	// Check block on severity
 	if m.config.BlockOnSeverity != "" && m.config.BlockOnSeverity != "none" {
 		severity := strings.ToUpper(m.config.BlockOnSeverity)
 
-		// Block if any vulnerabilities at or above the specified severity exist
 		switch severity {
 		case "CRITICAL":
 			if severityCounts["CRITICAL"] > 0 {
@@ -1089,7 +1058,6 @@ func (m *Manager) checkScanners(ctx context.Context) ([]ScannerStatus, error) {
 func (m *Manager) shouldRunScanner(scannerName, registry string) bool {
 	registry = strings.ToLower(registry)
 
-	// Language-specific scanners - only run for their target registry
 	switch scannerName {
 	case "govulncheck":
 		return registry == "go"
@@ -1098,11 +1066,9 @@ func (m *Manager) shouldRunScanner(scannerName, registry string) bool {
 	case "pip-audit":
 		return registry == "pypi"
 
-	// Multi-ecosystem scanners - run for all registries
 	case "trivy", "osv", "grype", "github-advisory-database":
 		return true
 
-	// Default: allow scanner to run (for future scanners)
 	default:
 		return true
 	}

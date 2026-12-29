@@ -46,7 +46,6 @@ func (s *Scanner) Name() string {
 
 // Scan scans a Python package using pip-audit
 func (s *Scanner) Scan(ctx context.Context, registry, packageName, version string, filePath string) (*metadata.ScanResult, error) {
-	// Only scan PyPI packages
 	if registry != "pypi" {
 		return &metadata.ScanResult{
 			ID:                 uuid.New().String(),
@@ -170,12 +169,10 @@ func (s *Scanner) convertResult(auditResult *PipAuditResult, registry, packageNa
 				continue
 			}
 			seen[vuln.ID] = true
-			// Map pip-audit severity to our standard
 			severity := s.mapSeverity(vuln.ID)
 			normalizedSeverity := metadata.NormalizeSeverity(severity)
 			severityCounts[normalizedSeverity]++
 
-			// Get fixed versions
 			fixedIn := ""
 			if len(vuln.FixVersions) > 0 {
 				fixedIn = vuln.FixVersions[0]
@@ -214,9 +211,8 @@ func (s *Scanner) convertResult(auditResult *PipAuditResult, registry, packageNa
 	}
 }
 
-// mapSeverity maps vulnerability ID patterns to severity levels
+// mapSeverity returns MODERATE for every finding: pip-audit reports no severity.
 func (s *Scanner) mapSeverity(vulnID string) string {
-	// pip-audit doesn't provide severity directly
 	// Default to MODERATE for all findings
 	return "MODERATE"
 }

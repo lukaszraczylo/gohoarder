@@ -170,7 +170,6 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 	s.dbMu.RLock()
 	defer s.dbMu.RUnlock()
 
-	// Set timeout
 	if s.config.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, s.config.Timeout)
@@ -203,10 +202,8 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 	cmd := exec.CommandContext(ctx, "trivy", args...) // #nosec G204 -- trivy command with controlled arguments
 	cmd.Env = s.env(wd)
 
-	// Execute scan
 	output, err := cmd.Output()
 	if err != nil {
-		// Check if it's a timeout
 		if ctx.Err() == context.DeadlineExceeded {
 			return &metadata.ScanResult{
 				ID:             uuid.New().String(),
@@ -223,13 +220,11 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 		return nil, fmt.Errorf("trivy scan failed: %w", err)
 	}
 
-	// Parse Trivy output
 	var trivyResult TrivyResult
 	if err := json.Unmarshal(output, &trivyResult); err != nil {
 		return nil, fmt.Errorf("failed to parse Trivy output: %w", err)
 	}
 
-	// Convert to metadata.ScanResult
 	return s.convertTrivyResult(&trivyResult, registry, packageName, version), nil
 }
 
@@ -244,8 +239,6 @@ func (s *Scanner) env(wd *workdir.Dir) []string {
 
 // determineScanType determines the appropriate Trivy scan type
 func (s *Scanner) determineScanType(registry, filePath string) string {
-	// For now, use filesystem scan for packages
-	// Container image scanning would need different handling
 	ext := strings.ToLower(filePath[strings.LastIndex(filePath, ".")+1:])
 
 	switch registry {
@@ -256,7 +249,6 @@ func (s *Scanner) determineScanType(registry, filePath string) string {
 	case "go":
 		return "fs" // Filesystem scan for Go modules
 	default:
-		// Check file extension
 		if ext == "tar" || ext == "tgz" || ext == "gz" {
 			return "fs"
 		}
@@ -269,16 +261,12 @@ func (s *Scanner) convertTrivyResult(trivyResult *TrivyResult, registry, package
 	vulnerabilities := make([]metadata.Vulnerability, 0)
 	severityCounts := make(map[string]int)
 
-	// Aggregate all vulnerabilities from all results
 	for _, result := range trivyResult.Results {
 		for _, vuln := range result.Vulnerabilities {
-			// Normalize severity to standard values (CRITICAL, HIGH, MODERATE, LOW)
 			normalizedSeverity := metadata.NormalizeSeverity(vuln.Severity)
 
-			// Count by severity
 			severityCounts[normalizedSeverity]++
 
-			// Add to vulnerabilities list
 			vulnerabilities = append(vulnerabilities, metadata.Vulnerability{
 				ID:          vuln.VulnerabilityID,
 				Severity:    normalizedSeverity,
@@ -291,7 +279,6 @@ func (s *Scanner) convertTrivyResult(trivyResult *TrivyResult, registry, package
 		}
 	}
 
-	// Determine overall status
 	status := metadata.ScanStatusClean
 	if len(vulnerabilities) > 0 {
 		status = metadata.ScanStatusVulnerable
@@ -317,7 +304,6 @@ func (s *Scanner) convertTrivyResult(trivyResult *TrivyResult, registry, package
 
 // Health checks if Trivy is available and working
 func (s *Scanner) Health(ctx context.Context) error {
-	// Check if trivy command exists
 	cmd := exec.CommandContext(ctx, "trivy", "--version")
 	output, err := cmd.CombinedOutput()
 	if err != nil {

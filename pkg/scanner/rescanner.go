@@ -72,7 +72,6 @@ func (w *RescanWorker) Start(ctx context.Context) {
 	ticker := time.NewTicker(w.interval)
 	defer ticker.Stop()
 
-	// Run initial scan immediately on startup
 	log.Info().Msg("Running initial package scan on startup")
 	w.rescanPackages(ctx)
 	log.Info().
@@ -262,10 +261,8 @@ func (w *RescanWorker) scanOne(ctx context.Context, pkg *metadata.Package, count
 
 // needsRescan checks if a package needs to be rescanned
 func (w *RescanWorker) needsRescan(ctx context.Context, pkg *metadata.Package) (bool, error) {
-	// Get latest scan result
 	scanResult, err := w.metadataStore.GetScanResult(ctx, pkg.Registry, pkg.Name, pkg.Version)
 	if err != nil {
-		// No scan result - needs scanning
 		log.Debug().
 			Str("package", pkg.Name).
 			Str("version", pkg.Version).
@@ -273,7 +270,7 @@ func (w *RescanWorker) needsRescan(ctx context.Context, pkg *metadata.Package) (
 		return true, nil
 	}
 
-	// If package is not marked as scanned but has scan result, it's a stale state - rescan
+	// A result on a package not marked scanned is stale.
 	if !pkg.SecurityScanned {
 		log.Info().
 			Str("package", pkg.Name).
@@ -282,7 +279,6 @@ func (w *RescanWorker) needsRescan(ctx context.Context, pkg *metadata.Package) (
 		return true, nil
 	}
 
-	// Check if scan is older than rescan interval
 	timeSinceLastScan := time.Since(scanResult.ScannedAt)
 	if timeSinceLastScan >= w.interval {
 		return true, nil

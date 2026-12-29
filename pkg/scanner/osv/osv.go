@@ -112,7 +112,6 @@ func New(cfg config.OSVConfig) *Scanner {
 	}
 }
 
-// Name returns the scanner name
 // queryURL returns the OSV query endpoint. A bare host is what older docs
 // listed as api_url, and it answers 404 to a POST, so the path is added.
 func queryURL(apiURL string) string {
@@ -131,14 +130,12 @@ func (s *Scanner) Name() string {
 
 // Scan scans a package for vulnerabilities using OSV.dev API
 func (s *Scanner) Scan(ctx context.Context, registry, packageName, version string, filePath string) (*metadata.ScanResult, error) {
-	// Convert registry to OSV ecosystem
 	ecosystem := s.registryToEcosystem(registry)
 
 	// Clean package name and version for Go modules
 	// Go proxy cache keys include /@v/version.suffix which OSV doesn't understand
 	cleanName, cleanVersion := s.cleanGoModuleName(packageName, version, ecosystem)
 
-	// Build request
 	req := OSVRequest{
 		Package: PackageInfo{
 			Name:      cleanName,
@@ -147,13 +144,11 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 		Version: cleanVersion,
 	}
 
-	// Marshal request
 	reqBody, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal OSV request: %w", err)
 	}
 
-	// Create HTTP request
 	apiURL := s.config.APIURL
 	if apiURL == "" {
 		apiURL = defaultOSVAPIURL
@@ -166,31 +161,26 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 
 	httpReq.Header.Set("Content-Type", "application/json")
 
-	// Execute request
 	resp, err := s.httpClient.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("OSV API request failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }() // #nosec G104 -- Cleanup, error not critical
 
-	// Read response
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read OSV response: %w", err)
 	}
 
-	// Check status code
 	if resp.StatusCode != http.StatusOK {
 		return nil, &scanerr.StatusError{Service: "OSV API", Code: resp.StatusCode, Body: string(body)}
 	}
 
-	// Parse response
 	var osvResp OSVResponse
 	if err := json.Unmarshal(body, &osvResp); err != nil {
 		return nil, fmt.Errorf("failed to parse OSV response: %w", err)
 	}
 
-	// Convert to metadata.ScanResult
 	return s.convertOSVResult(&osvResp, registry, packageName, version), nil
 }
 
@@ -223,28 +213,20 @@ func (s *Scanner) registryToEcosystem(registry string) string {
 //   - "github.com/pkg/errors/@v/v0.9.1.mod" -> "github.com/pkg/errors", "v0.9.1"
 //   - "regular-package" -> "regular-package", "version" (unchanged for non-Go)
 func (s *Scanner) cleanGoModuleName(packageName, version, ecosystem string) (string, string) {
-	// Only clean for Go modules
 	if ecosystem != "Go" {
 		return packageName, version
 	}
 
-	// Check if package name contains /@v/ pattern (Go module proxy format)
 	if strings.Contains(packageName, "/@v/") {
-		// Split on /@v/ to get the module path
 		parts := strings.Split(packageName, "/@v/")
 		if len(parts) == 2 {
-			// parts[0] is the clean module path (e.g., "gorm.io/driver/sqlite")
-			// parts[1] might be "v1.6.0.zip" or "v1.6.0.mod" or "v1.6.0.info"
 			cleanName := parts[0]
 
-			// Extract version from the second part if version wasn't already clean
-			// Remove file suffixes like .zip, .mod, .info
 			versionPart := parts[1]
 			versionPart = strings.TrimSuffix(versionPart, ".zip")
 			versionPart = strings.TrimSuffix(versionPart, ".mod")
 			versionPart = strings.TrimSuffix(versionPart, ".info")
 
-			// Use the extracted version if it looks valid, otherwise use the provided version
 			if versionPart != "" && strings.HasPrefix(versionPart, "v") {
 				return cleanName, versionPart
 			}
@@ -253,7 +235,6 @@ func (s *Scanner) cleanGoModuleName(packageName, version, ecosystem string) (str
 		}
 	}
 
-	// Also clean version of any file suffixes
 	cleanVersion := version
 	cleanVersion = strings.TrimSuffix(cleanVersion, ".zip")
 	cleanVersion = strings.TrimSuffix(cleanVersion, ".mod")
@@ -269,17 +250,14 @@ func (s *Scanner) convertOSVResult(osvResp *OSVResponse, registry, packageName, 
 	queryName, _ := s.cleanGoModuleName(packageName, version, s.registryToEcosystem(registry))
 
 	for _, vuln := range osvResp.Vulns {
-		// Determine severity from various sources
 		severity := s.determineSeverity(&vuln)
 		severityCounts[severity]++
 
-		// Extract references
 		references := make([]string, 0, len(vuln.References))
 		for _, ref := range vuln.References {
 			references = append(references, ref.URL)
 		}
 
-		// Find fixed version
 		fixedVersion := s.findFixedVersion(&vuln, queryName)
 
 		vulnerabilities = append(vulnerabilities, metadata.Vulnerability{
@@ -293,7 +271,6 @@ func (s *Scanner) convertOSVResult(osvResp *OSVResponse, registry, packageName, 
 		})
 	}
 
-	// Determine overall status
 	status := metadata.ScanStatusClean
 	if len(vulnerabilities) > 0 {
 		status = metadata.ScanStatusVulnerable
@@ -320,10 +297,8 @@ func (s *Scanner) convertOSVResult(osvResp *OSVResponse, registry, packageName, 
 func (s *Scanner) determineSeverity(vuln *OSVVulnerability) string {
 	var rawSeverity string
 
-	// Try to get severity from CVSS
 	for _, sev := range vuln.Severity {
 		if sev.Type == "CVSS_V3" || sev.Type == "CVSS_V2" {
-			// Parse CVSS score to severity
 			score := sev.Score
 			if strings.Contains(strings.ToUpper(score), "CRITICAL") {
 				rawSeverity = "CRITICAL"
@@ -340,19 +315,16 @@ func (s *Scanner) determineSeverity(vuln *OSVVulnerability) string {
 		}
 	}
 
-	// Check database_specific for severity if not found in CVSS
 	if rawSeverity == "" && vuln.DatabaseSpecific != nil {
 		if sev, ok := vuln.DatabaseSpecific["severity"].(string); ok {
 			rawSeverity = sev
 		}
 	}
 
-	// Default to MODERATE if unknown
 	if rawSeverity == "" {
 		rawSeverity = "MODERATE"
 	}
 
-	// Normalize to standard severity values
 	return metadata.NormalizeSeverity(rawSeverity)
 }
 
@@ -388,7 +360,6 @@ func firstFixed(ranges []OSVRange) string {
 
 // Health checks if OSV API is reachable
 func (s *Scanner) Health(ctx context.Context) error {
-	// Make a simple request to check API availability
 	apiURL := s.config.APIURL
 	if apiURL == "" {
 		apiURL = defaultOSVAPIURL

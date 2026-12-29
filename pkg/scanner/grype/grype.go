@@ -77,7 +77,6 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 		return nil, err
 	}
 
-	// Convert to our format
 	result := s.convertGrypeResult(grypeResult, registry, packageName, version)
 
 	log.Info().
@@ -153,15 +152,11 @@ func (s *Scanner) convertGrypeResult(grypeResult *GrypeResult, registry, package
 	vulnerabilities := make([]metadata.Vulnerability, 0)
 	severityCounts := make(map[string]int)
 
-	// Process each vulnerability match
 	for _, match := range grypeResult.Matches {
-		// Normalize severity
 		normalizedSeverity := metadata.NormalizeSeverity(match.Vulnerability.Severity)
 
-		// Count by severity
 		severityCounts[normalizedSeverity]++
 
-		// Extract fixed version
 		fixedIn := ""
 		if match.Vulnerability.Fix.State == "fixed" {
 			for _, version := range match.Vulnerability.Fix.Versions {
@@ -171,7 +166,6 @@ func (s *Scanner) convertGrypeResult(grypeResult *GrypeResult, registry, package
 			}
 		}
 
-		// Add to vulnerabilities list
 		vulnerabilities = append(vulnerabilities, metadata.Vulnerability{
 			ID:          match.Vulnerability.ID,
 			Severity:    normalizedSeverity,
@@ -183,7 +177,6 @@ func (s *Scanner) convertGrypeResult(grypeResult *GrypeResult, registry, package
 		})
 	}
 
-	// Determine overall status
 	status := metadata.ScanStatusClean
 	if len(vulnerabilities) > 0 {
 		status = metadata.ScanStatusVulnerable

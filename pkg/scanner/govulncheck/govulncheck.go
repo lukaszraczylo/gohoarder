@@ -50,7 +50,6 @@ func (s *Scanner) Name() string {
 
 // Scan scans a Go module using govulncheck
 func (s *Scanner) Scan(ctx context.Context, registry, packageName, version string, filePath string) (*metadata.ScanResult, error) {
-	// Only scan Go packages
 	if registry != "go" {
 		return &metadata.ScanResult{
 			ID:                 uuid.New().String(),
@@ -281,13 +280,12 @@ func (s *Scanner) convertResult(vulns []GovulncheckVuln, registry, packageName, 
 	seen := make(map[string]bool)
 
 	for _, vuln := range vulns {
-		// Deduplicate by OSV ID
 		if seen[vuln.OSV] {
 			continue
 		}
 		seen[vuln.OSV] = true
 
-		// govulncheck doesn't provide severity in output
+		// govulncheck reports no severity; count every finding as HIGH.
 		// Default to HIGH for found vulnerabilities
 		severity := metadata.NormalizeSeverity("HIGH")
 		severityCounts[severity]++

@@ -53,7 +53,6 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 		Str("registry", registry).
 		Msg("Starting GitHub Advisory Database scan")
 
-	// Map registry to GitHub ecosystem
 	ecosystem := s.mapRegistryToEcosystem(registry)
 	if ecosystem == "" {
 		return &metadata.ScanResult{
@@ -72,17 +71,14 @@ func (s *Scanner) Scan(ctx context.Context, registry, packageName, version strin
 		}, nil
 	}
 
-	// Query GitHub Advisory Database
 	advisories, err := s.queryAdvisories(ctx, ecosystem, packageName)
 	if err != nil {
 		log.Warn().Err(err).Msg("Failed to query GitHub Advisory Database")
 		return s.emptyResult(registry, packageName, version), nil
 	}
 
-	// Filter advisories that affect this version
 	affectedAdvisories := s.filterAffectedAdvisories(advisories, version)
 
-	// Convert to our format
 	result := s.convertResult(affectedAdvisories, registry, packageName, version)
 
 	log.Info().
@@ -112,8 +108,7 @@ func (s *Scanner) Health(ctx context.Context) error {
 	}
 	defer func() { _ = resp.Body.Close() }() // #nosec G104 -- Cleanup, error not critical
 
-	// Accept any 2xx or 403 (rate limit) as healthy
-	// Rate limits are expected without a GitHub token and shouldn't fail health checks
+	// 403 counts as healthy: it is GitHub's rate limit, which is expected without a token.
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return nil
 	}
@@ -186,7 +181,6 @@ func (s *Scanner) queryAdvisories(ctx context.Context, ecosystem, packageName st
 // than silently dropping it.
 func (s *Scanner) filterAffectedAdvisories(advisories []GHSAAdvisory, version string) []GHSAAdvisory {
 	if version == "" {
-		// Without a target version, conservatively include everything.
 		return append([]GHSAAdvisory(nil), advisories...)
 	}
 
@@ -202,7 +196,6 @@ func (s *Scanner) filterAffectedAdvisories(advisories []GHSAAdvisory, version st
 // advisoryAffectsVersion reports whether the given installed version falls
 // within any of the advisory's vulnerable version ranges.
 func advisoryAffectsVersion(adv GHSAAdvisory, version string) bool {
-	// If the advisory carries no per-vuln range info, conservatively include.
 	if len(adv.Vulnerabilities) == 0 {
 		return true
 	}
@@ -210,12 +203,10 @@ func advisoryAffectsVersion(adv GHSAAdvisory, version string) bool {
 	for _, v := range adv.Vulnerabilities {
 		rangeExpr := strings.TrimSpace(v.VulnerableVersions)
 		if rangeExpr == "" {
-			// No range — assume affected.
 			return true
 		}
 		matched, ok := versionInRange(version, rangeExpr)
 		if !ok {
-			// Parse error → fail-closed: include.
 			log.Debug().
 				Str("ghsa_id", adv.GHSAID).
 				Str("range", rangeExpr).
@@ -388,11 +379,9 @@ func (s *Scanner) convertResult(advisories []GHSAAdvisory, registry, packageName
 	severityCounts := make(map[string]int)
 
 	for _, advisory := range advisories {
-		// Normalize severity
 		normalizedSeverity := metadata.NormalizeSeverity(advisory.Severity)
 		severityCounts[normalizedSeverity]++
 
-		// Extract references
 		refs := make([]string, 0)
 		if advisory.HTMLURL != "" {
 			refs = append(refs, advisory.HTMLURL)
@@ -403,7 +392,6 @@ func (s *Scanner) convertResult(advisories []GHSAAdvisory, registry, packageName
 			}
 		}
 
-		// Get fixed versions
 		fixedIn := ""
 		for _, vuln := range advisory.Vulnerabilities {
 			if vuln.FirstPatchedVersion != nil && vuln.FirstPatchedVersion.Identifier != "" {

@@ -25,14 +25,13 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// ScannerInterface defines the interface for security scanners
-// Defined here to avoid circular dependency with scanner package
+// ScannerInterface is the scanner as the cache sees it; declared here to avoid an import cycle with
+// the scanner package.
 type ScannerInterface interface {
 	ScanPackage(ctx context.Context, registry, packageName, version string, filePath string) error
 	CheckVulnerabilities(ctx context.Context, registry, packageName, version string) (blocked bool, reason string, err error)
 }
 
-// AnalyticsInterface defines the interface for analytics tracking
 type AnalyticsInterface interface {
 	TrackDownload(download analytics.PackageDownload)
 }
@@ -56,9 +55,7 @@ type Manager struct {
 	evictMu     sync.Mutex // serialises LRU eviction; a second caller waits and re-checks its quota
 }
 
-// SetBroadcaster wires an events.Broadcaster onto the manager so cache
-// lifecycle events (cached / downloaded) are published. Pass nil to
-// disable broadcasting. Safe to call after construction; concurrent
+// SetBroadcaster sets where cache events are published; nil disables them. Safe for concurrent use.
 // access is guarded.
 func (m *Manager) SetBroadcaster(b events.Broadcaster) {
 	m.bcMu.Lock()
@@ -66,9 +63,7 @@ func (m *Manager) SetBroadcaster(b events.Broadcaster) {
 	m.bcMu.Unlock()
 }
 
-// emit publishes an event via the configured broadcaster, if any.
-// Fire-and-forget: never blocks the caller. The websocket server's
-// BroadcastEvent is itself non-blocking (channel-drop on overflow),
+// emit publishes an event without blocking: the websocket server drops it when its channel is full.
 // so we call directly rather than spawning a goroutine.
 func (m *Manager) emit(eventType string, payload map[string]interface{}) {
 	m.bcMu.RLock()
@@ -151,7 +146,6 @@ type FetchResult struct {
 // FetchFunc fetches a package from upstream and reports auth state.
 type FetchFunc func(context.Context) (*FetchResult, error)
 
-// New creates a new cache manager
 func New(storage storage.StorageBackend, metadata metadata.MetadataStore, scanner ScannerInterface, analytics AnalyticsInterface, config Config) (*Manager, error) {
 	if storage == nil {
 		return nil, errors.New(errors.ErrCodeInvalidConfig, "storage backend is required")
@@ -167,12 +161,10 @@ func New(storage storage.StorageBackend, metadata metadata.MetadataStore, scanne
 		scanner = nil
 	}
 
-	// Scanner is optional - can be nil if security scanning is disabled
 	if scanner != nil {
 		log.Info().Msg("Cache manager initialized with security scanning enabled")
 	}
 
-	// Analytics is optional - can be nil if analytics tracking is disabled
 	if analytics != nil {
 		log.Info().Msg("Cache manager initialized with analytics tracking enabled")
 	}
@@ -229,7 +221,6 @@ func New(storage storage.StorageBackend, metadata metadata.MetadataStore, scanne
 }
 
 func (m *Manager) Get(ctx context.Context, registry, name, version string, fetchFunc FetchFunc) (*CacheEntry, error) {
-	// Use singleflight to deduplicate concurrent requests
 	key := fmt.Sprintf("%s/%s/%s", registry, name, version)
 
 	var openErr error
@@ -237,8 +228,8 @@ func (m *Manager) Get(ctx context.Context, registry, name, version string, fetch
 	// below. The second pass sees the miss and fetches again.
 	for attempt := 0; attempt < getAttempts; attempt++ {
 		result, err, _ := m.sf.Do(key, func() (interface{}, error) {
-			// getOrFetch returns a CacheEntry with Data == nil. Each caller
-			// re-opens its own storage reader below to avoid sharing a
+			// getOrFetch returns no Data: concurrent waiters must not share one reader, so each opens its own
+			// below.
 			// single io.ReadCloser across concurrent waiters.
 			return m.getOrFetch(ctx, registry, name, version, fetchFunc)
 		})
@@ -252,14 +243,12 @@ func (m *Manager) Get(ctx context.Context, registry, name, version string, fetch
 			return nil, errors.New(errors.ErrCodeStorageFailure, "cache entry missing package metadata")
 		}
 
-		// Open a fresh ReadCloser per caller from storage.
 		data, err := m.storage.Get(ctx, entry.Package.StorageKey)
 		if err != nil {
 			openErr = err
 			continue
 		}
 
-		// Return a copy so concurrent waiters don't share the Data field.
 		return &CacheEntry{
 			Data:         data,
 			Package:      entry.Package,
@@ -272,29 +261,21 @@ func (m *Manager) Get(ctx context.Context, registry, name, version string, fetch
 	return nil, errors.Wrap(openErr, errors.ErrCodeStorageFailure, "failed to retrieve cached package")
 }
 
-// getOrFetch implements the actual get-or-fetch logic
 func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string, fetchFunc FetchFunc) (*CacheEntry, error) {
-	// Check metadata first
 	pkg, err := m.metadata.GetPackage(ctx, registry, name, version)
 	if err == nil {
-		// Package found in metadata, check if expired
 		if pkg.ExpiresAt != nil && m.now().After(*pkg.ExpiresAt) {
 			log.Debug().Str("package", name).Str("version", version).Msg("Package expired, re-fetching")
 			metrics.RecordCacheEviction(evictReasonTTL)
-			// Delete expired package
 			_ = m.deletePackage(ctx, pkg) // #nosec G104 -- Async cleanup
 		} else {
-			// Probe storage by opening then immediately closing the reader.
-			// Singleflight callers can't share a live ReadCloser; each caller in
-			// Get() opens its own reader after the singleflight returns.
+			// Probe storage only; Get opens the caller's reader after singleflight returns.
 			data, getErr := m.storage.Get(ctx, pkg.StorageKey)
 			if getErr == nil {
 				_ = data.Close() // #nosec G104 -- probe only; Get() reopens per caller
 
-				// Cache hit!
 				metrics.RecordCacheHit(registry)
 
-				// Update download count (log errors for debugging)
 				if updErr := m.metadata.UpdateDownloadCount(ctx, registry, name, version); updErr != nil {
 					log.Warn().
 						Err(updErr).
@@ -303,8 +284,7 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 						Str("version", version).
 						Msg("Failed to update download count - package may not exist in database")
 
-					// Try to save package to database if it doesn't exist
-					// This handles the case where storage has files but database was migrated/reset
+					// The row is missing from the database (migrated or reset): save it and count again.
 					if saveErr := m.metadata.SavePackage(ctx, pkg); saveErr != nil {
 						log.Error().
 							Err(saveErr).
@@ -313,7 +293,6 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 							Str("version", version).
 							Msg("Failed to save package to database")
 					} else {
-						// Retry download count update after saving package
 						if retryErr := m.metadata.UpdateDownloadCount(ctx, registry, name, version); retryErr != nil {
 							log.Error().
 								Err(retryErr).
@@ -325,7 +304,6 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 					}
 				}
 
-				// Track download in analytics if enabled
 				if m.analytics != nil {
 					m.trackDownload(registry, name, version, pkg.Size)
 				}
@@ -359,7 +337,6 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 					"cache_hit": true,
 				}, pkg.ReleaseVersion))
 
-				// Data is intentionally nil; Get() opens a fresh reader per caller.
 				return &CacheEntry{
 					Package:   pkg,
 					Data:      nil,
@@ -367,13 +344,11 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 				}, nil
 			}
 
-			// Storage miss but metadata exists - inconsistency, clean up
 			log.Warn().Str("package", name).Str("version", version).Msg("Metadata exists but storage missing")
 			_ = m.metadata.DeletePackage(ctx, registry, name, version) // #nosec G104 -- Cleanup, error logged
 		}
 	}
 
-	// Cache miss - fetch from upstream
 	metrics.RecordCacheMiss(registry)
 
 	if fetchFunc == nil {
@@ -382,7 +357,6 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 
 	log.Debug().Str("package", name).Str("version", version).Msg("Fetching from upstream")
 
-	// Fetch from upstream
 	fr, err := fetchFunc(ctx)
 	if err != nil {
 		metrics.RecordUpstreamRequest(registry, "error")
@@ -396,21 +370,15 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 
 	metrics.RecordUpstreamRequest(registry, "success")
 
-	// Store in cache (this will also trigger background scan). Auth state is
-	// plumbed through so the persisted package carries RequiresAuth.
 	storedPkg, err := m.store(ctx, registry, name, version, fr.ReleaseVersion, data, fr.UpstreamURL, fr.RequiresAuth, fr.AuthProvider)
 	if err != nil {
 		return nil, err
 	}
 
-	// Skip security scan wait for metadata entries (index pages, lists, etc.)
-	// Also skip Go module metadata files (.mod, .info)
 	isMetadataEntry := metadata.IsMetadataEntry(registry, name, version)
 
-	// Wait briefly for initial scan to complete if scanner is enabled
-	// This prevents serving vulnerable packages on first request.
-	// A wait that times out serves the package unless FailClosed is set; the
-	// scan keeps running and records its result for later requests.
+	// Wait for the first scan so a vulnerable package is not served. On timeout the package is served
+	// unless FailClosed is set; the scan continues.
 	if m.scanner != nil && !isMetadataEntry {
 		scanCtx, cancel := context.WithTimeout(ctx, m.config.ScanWaitTimeout)
 		defer cancel()
@@ -436,12 +404,11 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 				return nil, errors.New(errors.ErrCodeServiceUnavailable, "package scan in progress, retry shortly")
 
 			case <-ticker.C:
-				// First check if scan has completed by checking the SecurityScanned flag
-				// This prevents race condition where CheckVulnerabilities() returns "clean"
+				// SecurityScanned gates the verdict: CheckVulnerabilities can report clean before all scanners
+				// finish.
 				// before all scanners have finished
 				pkg, err := m.metadata.GetPackage(scanCtx, registry, name, version)
 				if err != nil {
-					// Failed to get package metadata - continue waiting
 					log.Debug().
 						Str("package", name).
 						Str("version", version).
@@ -451,7 +418,6 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 				}
 
 				if !pkg.SecurityScanned {
-					// Scan still in progress - continue waiting
 					log.Debug().
 						Str("package", name).
 						Str("version", version).
@@ -459,10 +425,8 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 					continue
 				}
 
-				// Scan completed - now check if package should be blocked
 				blocked, reason, err := m.scanner.CheckVulnerabilities(scanCtx, registry, name, version)
 				if err != nil {
-					// Unexpected error after scan complete - log and continue waiting
 					log.Warn().
 						Str("package", name).
 						Str("version", version).
@@ -471,7 +435,6 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 					continue
 				}
 
-				// Scan completed - check if blocked
 				if blocked {
 					log.Info().
 						Str("package", name).
@@ -481,7 +444,6 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 					return nil, errors.New(errors.ErrCodeSecurityViolation, reason)
 				}
 
-				// Package is clean - proceed to serve
 				log.Info().
 					Str("package", name).
 					Str("version", version).
@@ -491,8 +453,6 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 		}
 	}
 
-	// Track download count for first-time download (cache miss)
-	// This ensures download count increments regardless of cache hit/miss
 	if err := m.metadata.UpdateDownloadCount(ctx, registry, name, version); err != nil {
 		log.Warn().
 			Err(err).
@@ -502,12 +462,10 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 			Msg("Failed to update download count for newly cached package")
 	}
 
-	// Track download in analytics if enabled
 	if m.analytics != nil {
 		m.trackDownload(registry, name, version, storedPkg.Size)
 	}
 
-	// Data is intentionally nil; Get() opens a fresh reader per caller.
 	return &CacheEntry{
 		Package:     storedPkg,
 		UpstreamURL: fr.UpstreamURL,
@@ -515,9 +473,8 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 	}, nil
 }
 
-// store stores a package in cache
+// store streams an upstream response into storage, saves its row and starts its background scan.
 func (m *Manager) store(ctx context.Context, registry, name, version, releaseVersion string, data io.ReadCloser, upstreamURL string, requiresAuth bool, authProvider string) (*metadata.Package, error) {
-	// Generate storage key
 	storageKey := m.generateStorageKey(registry, name, version)
 
 	// Stream upstream to a temp file while computing checksums, instead of
@@ -561,11 +518,9 @@ func (m *Manager) store(ctx context.Context, registry, name, version, releaseVer
 	checksumSHA256 := fmt.Sprintf("%x", hash.Sum(nil))
 	size := written
 
-	// Check quota before storing
 	quota, err := m.storage.GetQuota(ctx)
 	if err == nil && quota.Limit > 0 {
 		if quota.Used+size > quota.Limit {
-			// Trigger eviction
 			if evictErr := m.evict(ctx, size); evictErr != nil {
 				_ = tempFile.Close() // #nosec G104 -- cleanup
 				return nil, errors.QuotaExceeded(quota.Limit)
@@ -573,13 +528,11 @@ func (m *Manager) store(ctx context.Context, registry, name, version, releaseVer
 		}
 	}
 
-	// Seek temp file back to start and stream it to the storage backend.
 	if _, err := tempFile.Seek(0, io.SeekStart); err != nil {
 		_ = tempFile.Close() // #nosec G104 -- cleanup
 		return nil, errors.Wrap(err, errors.ErrCodeStorageFailure, "failed to seek temp file")
 	}
 
-	// Store in storage backend
 	opts := &storage.PutOptions{
 		ChecksumSHA256: checksumSHA256,
 	}
@@ -590,7 +543,6 @@ func (m *Manager) store(ctx context.Context, registry, name, version, releaseVer
 	}
 	_ = tempFile.Close() // #nosec G104 -- cleanup; scan may still read the file
 
-	// Create metadata entry
 	now := m.now()
 	isMetadataEntry := metadata.IsMetadataEntry(registry, name, version)
 
@@ -621,16 +573,9 @@ func (m *Manager) store(ctx context.Context, registry, name, version, releaseVer
 		Metadata:       make(map[string]string),
 	}
 
-	// Persist metadata for ALL entries (including metadata pages and Go .mod/.info).
-	// Skipping persistence for metadata entries caused unconditional upstream re-fetch
-	// on every metadata request. SavePackage upserts safely; the metadata-entry flag
-	// below is still used to skip security scanning (these are not scannable packages).
-	//
-	// TRADEOFF: metadata pages share the cache's DefaultTTL and are not refreshed
-	// based on upstream Cache-Control. Plumbing per-response TTL from registry handlers
-	// is out of scope here and tracked separately.
+	// Metadata entries are persisted too, else every metadata request refetches upstream. Their expiry
+	// comes from TTLOverrides or DefaultTTL, not from upstream Cache-Control.
 	if err := m.metadata.SavePackage(ctx, pkg); err != nil {
-		// Clean up storage if metadata save fails
 		_ = m.storage.Delete(ctx, storageKey) // #nosec G104 -- Cleanup, error logged
 		return nil, err
 	}
@@ -654,8 +599,6 @@ func (m *Manager) store(ctx context.Context, registry, name, version, releaseVer
 		"scan_status": scanStatus,
 	}, releaseVersion))
 
-	// Scan package if scanner is enabled (run in background to not block cache operations)
-	// Skip scanning metadata entries (index pages, lists, etc.)
 	if m.scanner != nil && !isMetadataEntry {
 		// Decide synchronously whether the streaming temp file must outlive
 		// store(). Remote backends (no GetLocalPath) reuse it as the scan
@@ -672,11 +615,9 @@ func (m *Manager) store(ctx context.Context, registry, name, version, releaseVer
 			var filePath string
 			var cleanupFunc func()
 
-			// Check if storage backend supports local paths
 			if localProvider, ok := m.storage.(interface {
 				GetLocalPath(ctx context.Context, key string) (string, error)
 			}); ok {
-				// Use direct file path from storage (avoid double download)
 				path, err := localProvider.GetLocalPath(scanCtx, storageKey)
 				if err != nil {
 					log.Error().Err(err).Str("package", name).Msg("Failed to get local path for scanning")
@@ -686,8 +627,7 @@ func (m *Manager) store(ctx context.Context, registry, name, version, releaseVer
 				cleanupFunc = func() {} // No cleanup needed for direct path
 				log.Debug().Str("package", name).Str("path", filePath).Msg("Scanning package from storage path")
 			} else {
-				// Remote storage (S3, SMB, etc.) — reuse the temp file store()
-				// already wrote during streaming. This avoids re-uploading the
+				// Remote storage reuses the temp file, which avoids a second copy of the payload.
 				// payload into another temp file and avoids holding it in RAM.
 				filePath = tempPath
 				cleanupFunc = func() { _ = os.Remove(tempPath) } // #nosec G104 -- Cleanup
@@ -696,7 +636,6 @@ func (m *Manager) store(ctx context.Context, registry, name, version, releaseVer
 
 			defer cleanupFunc()
 
-			// Scan package
 			if err := m.scanner.ScanPackage(scanCtx, registry, name, version, filePath); err != nil {
 				log.Error().Err(err).Str("package", name).Msg("Failed to scan package")
 			}
@@ -759,23 +698,20 @@ func (m *Manager) metadataTTL(registry string) time.Duration {
 
 // deletePackage deletes a package from both storage and metadata
 func (m *Manager) deletePackage(ctx context.Context, pkg *metadata.Package) error {
-	// Delete from storage
 	if err := m.storage.Delete(ctx, pkg.StorageKey); err != nil {
 		log.Warn().Err(err).Str("key", pkg.StorageKey).Msg("Failed to delete from storage")
 	}
 
-	// Delete from metadata
 	return m.metadata.DeletePackage(ctx, pkg.Registry, pkg.Name, pkg.Version)
 }
 
-// evict implements LRU eviction
+// evict deletes the least recently used packages until needed bytes are free.
 func (m *Manager) evict(ctx context.Context, needed int64) error {
 	m.evictMu.Lock()
 	defer m.evictMu.Unlock()
 
 	log.Info().Int64("needed", needed).Msg("Starting LRU eviction")
 
-	// List packages sorted by last accessed (oldest first)
 	opts := &metadata.ListOptions{
 		SortBy:   "last_accessed",
 		SortDesc: false,
@@ -836,7 +772,8 @@ func (m *Manager) now() time.Time {
 	return m.config.Now()
 }
 
-// clearArtifactExpiry drops the age-based expiry that older versions set on artifacts.
+// clearArtifactExpiry removes age-based expiry from artifact rows: only idle eviction removes
+// artifacts.
 func (m *Manager) clearArtifactExpiry(ctx context.Context) {
 	cleared, err := m.metadata.ClearArtifactExpiry(ctx)
 	if err != nil {
@@ -972,14 +909,11 @@ func (m *Manager) GetStats(ctx context.Context, registry string) (*metadata.Stat
 	return m.metadata.GetStats(ctx, registry)
 }
 
-// Health checks cache manager health
 func (m *Manager) Health(ctx context.Context) error {
-	// Check storage health
 	if err := m.storage.Health(ctx); err != nil {
 		return errors.Wrap(err, errors.ErrCodeStorageFailure, "storage health check failed")
 	}
 
-	// Check metadata health
 	if err := m.metadata.Health(ctx); err != nil {
 		return errors.Wrap(err, errors.ErrCodeDatabaseFailure, "metadata health check failed")
 	}
@@ -1009,13 +943,13 @@ func (m *Manager) trackDownload(registry, name, version string, size int64) {
 	m.analytics.TrackDownload(download)
 }
 
-// Close closes the cache manager.
+// Close stops the cleanup worker, then closes the storage and metadata backends. Safe to call more
+// than once.
 // Stops the cleanup worker, then closes storage and metadata backends.
 // Safe to call multiple times.
 func (m *Manager) Close() error {
 	var err error
 
-	// Stop cleanup worker (idempotent via sync.Once).
 	m.closeOnce.Do(func() {
 		m.bgCancel()
 		close(m.stopCh)

@@ -46,7 +46,6 @@ func (s *Scanner) Name() string {
 
 // Scan scans an npm package using npm audit
 func (s *Scanner) Scan(ctx context.Context, registry, packageName, version string, filePath string) (*metadata.ScanResult, error) {
-	// Only scan npm packages
 	if registry != "npm" {
 		return &metadata.ScanResult{
 			ID:                 uuid.New().String(),

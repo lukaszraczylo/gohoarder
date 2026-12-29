@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -12,6 +13,10 @@ import (
 
 	"github.com/rs/zerolog/log"
 )
+
+// ErrAccessDenied marks a refusal the upstream stated. Any other error means that the check could not
+// tell, so its refusal must not be remembered.
+var ErrAccessDenied = errors.New("access denied")
 
 // CredentialValidator validates credentials with upstream registries
 type CredentialValidator interface {
@@ -39,7 +44,7 @@ func httpAccess(ctx context.Context, client *http.Client, url, credentials strin
 	case http.StatusOK, http.StatusNotModified:
 		return true, nil
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
-		return false, fmt.Errorf("access denied: HTTP %d", status)
+		return false, fmt.Errorf("%w: HTTP %d", ErrAccessDenied, status)
 	default:
 		log.Warn().Int("status", status).Str("url", url).Msg("Unexpected validation status, denying access")
 		return false, fmt.Errorf("unexpected status %d", status)
@@ -198,21 +203,7 @@ func (v *GoValidator) validateGitHub(ctx context.Context, modulePath, credential
 	)
 
 	output, err := cmd.CombinedOutput()
-	if err != nil {
-		errMsg := string(output)
-		if strings.Contains(errMsg, "could not read Username") ||
-			strings.Contains(errMsg, "Authentication failed") ||
-			strings.Contains(errMsg, "fatal: repository") ||
-			strings.Contains(errMsg, "not found") {
-			return false, fmt.Errorf("access denied: %s", strings.TrimSpace(errMsg))
-		}
-
-		// Other error (network, etc.) - fail closed.
-		log.Warn().Err(err).Str("module", modulePath).Msg("Git validation failed, denying access")
-		return false, fmt.Errorf("validation error: %w", err)
-	}
-
-	return true, nil
+	return gitAccess(ctx, modulePath, string(output), err, "fatal: repository")
 }
 
 func (v *GoValidator) validateGitLab(ctx context.Context, modulePath, credentials string) (bool, error) {
@@ -245,19 +236,7 @@ func (v *GoValidator) validateGitLab(ctx context.Context, modulePath, credential
 	)
 
 	output, err := cmd.CombinedOutput()
-	if err != nil {
-		errMsg := string(output)
-		if strings.Contains(errMsg, "could not read Username") ||
-			strings.Contains(errMsg, "Authentication failed") ||
-			strings.Contains(errMsg, "not found") {
-			return false, fmt.Errorf("access denied: %s", strings.TrimSpace(errMsg))
-		}
-
-		log.Warn().Err(err).Str("module", modulePath).Msg("Git validation failed, denying access")
-		return false, fmt.Errorf("validation error: %w", err)
-	}
-
-	return true, nil
+	return gitAccess(ctx, modulePath, string(output), err)
 }
 
 func (v *GoValidator) validateGit(ctx context.Context, modulePath, credentials string) (bool, error) {
@@ -267,17 +246,25 @@ func (v *GoValidator) validateGit(ctx context.Context, modulePath, credentials s
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 
 	output, err := cmd.CombinedOutput()
-	if err != nil {
-		errMsg := string(output)
-		if strings.Contains(errMsg, "could not read Username") ||
-			strings.Contains(errMsg, "Authentication failed") ||
-			strings.Contains(errMsg, "not found") {
-			return false, fmt.Errorf("access denied: %s", strings.TrimSpace(errMsg))
-		}
+	return gitAccess(ctx, modulePath, string(output), err)
+}
 
-		log.Warn().Err(err).Str("module", modulePath).Msg("Git validation failed, denying access")
-		return false, fmt.Errorf("validation error: %w", err)
+// gitAccess reads the outcome of git ls-remote. refusals are host-specific output fragments that mean
+// no access, besides the common ones.
+func gitAccess(ctx context.Context, modulePath, output string, err error, refusals ...string) (bool, error) {
+	if err == nil {
+		return true, nil
 	}
 
-	return true, nil
+	// A killed git can leave partial output, so a cancelled check states nothing.
+	if ctx.Err() == nil {
+		for _, refusal := range append(refusals, "could not read Username", "Authentication failed", "not found") {
+			if strings.Contains(output, refusal) {
+				return false, fmt.Errorf("%w: %s", ErrAccessDenied, strings.TrimSpace(output))
+			}
+		}
+	}
+
+	log.Warn().Err(err).Str("module", modulePath).Msg("Git validation failed, denying access")
+	return false, fmt.Errorf("validation error: %w", err)
 }

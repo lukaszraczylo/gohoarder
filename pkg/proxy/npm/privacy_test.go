@@ -143,3 +143,33 @@ func TestUpstreamWithoutHeadStillServesValidCredentials(t *testing.T) {
 	expect(t, h, path, "Bearer good", http.StatusOK)
 	expect(t, h, path, "", http.StatusForbidden)
 }
+
+func TestOnlyAStatedRefusalIsRemembered(t *testing.T) {
+	down, heads := false, 0
+	h := newUpstreamHandler(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			heads++
+			if down {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if r.Header.Get("Authorization") == "Bearer bad" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+		}
+		privateUpstream(w, r)
+	})
+	const path = "/private/-/private-1.0.0.tgz"
+	down = true // the download succeeds, the access check cannot tell
+	expect(t, h, path, "Bearer good", http.StatusForbidden)
+	down = false
+	expect(t, h, path, "Bearer good", http.StatusOK)
+
+	before := heads
+	expect(t, h, path, "Bearer bad", http.StatusForbidden)
+	expect(t, h, path, "Bearer bad", http.StatusForbidden)
+	if got := heads - before; got != 1 {
+		t.Errorf("upstream checks for a refused token = %d, want 1", got)
+	}
+}

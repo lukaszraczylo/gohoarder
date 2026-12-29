@@ -109,8 +109,9 @@ func refused(err error) bool {
 	return se.Code == http.StatusUnauthorized || se.Code == http.StatusForbidden || se.Code == http.StatusNotFound
 }
 
-// Allowed reports whether credentials may read pkg. Public entries need no check; verdicts for
-// private ones are kept for verdictTTL per credential and target.
+// Allowed reports whether credentials may read pkg. Public entries need no check. For private ones, a
+// grant or a stated refusal is kept for verdictTTL per credential and target; a failed check refuses
+// only this request.
 func (g *Gate) Allowed(ctx context.Context, pkg *metadata.Package, credentials, target string, check CheckFunc) bool {
 	if pkg == nil || !pkg.RequiresAuth {
 		return true
@@ -122,11 +123,13 @@ func (g *Gate) Allowed(ctx context.Context, pkg *metadata.Package, credentials, 
 	}
 
 	allowed, err := check(ctx, target, credentials)
-	reason := ""
-	if err != nil {
-		reason = err.Error()
+	if allowed || errors.Is(err, auth.ErrAccessDenied) {
+		reason := ""
+		if err != nil {
+			reason = err.Error()
+		}
+		g.verdicts.Set(credHash, target, allowed, reason)
 	}
-	g.verdicts.Set(credHash, target, allowed, reason)
 	if !allowed {
 		log.Warn().Err(err).Str("package", pkg.Name).Str("version", pkg.Version).Msg("Access denied by upstream")
 	}

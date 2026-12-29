@@ -103,10 +103,10 @@ def allowedHosts : List String := ["pypi.org", "files.pythonhosted.org", "python
 def hostAllowed (h : String) : Bool :=
   decide (h ∈ allowedHosts) || decide (".pythonhosted.org".toList <:+ h.toList)
 
-/-- Before the fix: host allowlist only. The cache key is `pypi/<name>/<requested file>`. -/
+/-- Unguarded variant: host allowlist only. The cache key is `pypi/<name>/<requested file>`. -/
 def acceptsOld (f : Fetch) : Bool := hostAllowed f.host
 
-/-- After the fix: the fetched file must be the requested one. -/
+/-- Current code: the fetched file must be the requested one. -/
 def acceptsNew (requested : String) (f : Fetch) : Bool := hostAllowed f.host && decide (f.file = requested)
 
 /-- Integrity of the cache key: what is stored under a key is the file the key names. -/
@@ -115,7 +115,7 @@ theorem fixed_guard_binds_key (requested : String) (f : Fetch) (h : acceptsNew r
   simp only [acceptsNew, Bool.and_eq_true, decide_eq_true_eq] at h
   exact h.2
 
-/-- Before the fix any file on an allowed host was stored under any requested name. -/
+/-- Without the guard any file on an allowed host was stored under any requested name. -/
 theorem old_guard_allows_key_poisoning :
     ∃ requested f, acceptsOld f = true ∧ f.file ≠ requested := by
   exact ⟨"requests-2.31.0-py3-none-any.whl", ⟨"files.pythonhosted.org", "evil-9.9.9-py3-none-any.whl"⟩,
@@ -149,11 +149,11 @@ theorem internal_hosts_rejected :
     hostAllowed "169.254.169.254" = false ∧ hostAllowed "localhost" = false ∧
     hostAllowed "metadata.google.internal" = false := by decide
 
-/-- Before the fix the allowlist was checked once, on the first hop. `network.Client` followed
+/-- Without the guard the allowlist was checked once, on the first hop. `network.Client` followed
 redirects without re-checking, so an allowed host that answers 302 reached any target. -/
 def hopAllowedOld (hops : List String) : Bool := hops.head?.any hostAllowed
 
-/-- After the fix (`network.Client.send`, `pypi.Handler.get`) every hop must pass the allowlist. -/
+/-- In the current code (`network.Client.send`, `pypi.Handler.get`) every hop must pass the allowlist. -/
 def hopAllowed (hops : List String) : Bool := hops.all hostAllowed
 
 theorem redirect_escapes_allowlist :
@@ -171,7 +171,7 @@ theorem hopAllowed_implies_each (hops : List String) (h : hopAllowed hops = true
 
 /-! ### API key validation cost (`pkg/auth/auth.go` `ValidateAPIKey`) -/
 
-/-- bcrypt compares for one request when every stored key is a candidate (before the fix). -/
+/-- bcrypt compares for one request when every stored key is a candidate (without key ids). -/
 def compareCostOld (storedKeys : ℕ) : ℕ := storedKeys
 
 /-- A key carrying its id selects one stored key: one compare, hit or miss (a miss compares a dummy hash). -/
@@ -183,10 +183,10 @@ theorem new_cost_independent_of_keys (n m : ℕ) : compareCostNew n = compareCos
 
 /-! ### Cross-origin writes on `/api` (`pkg/app/cors.go` `apiOriginGuard`) -/
 
-/-- Before the fix every handler answered `Access-Control-Allow-Origin: *`, so any page could call them. -/
+/-- Without the guard every handler answered `Access-Control-Allow-Origin: *`, so any page could call them. -/
 def corsOld (_ : Origin) : Bool := true
 
-/-- After the fix a state-changing request passes iff it names no origin (non-browser client) or an
+/-- In the current code a state-changing request passes iff it names no origin (non-browser client) or an
 allowed one; the same rule as the WebSocket origin check. -/
 def writeAllowed (rules : List Origin) : Option Origin → Bool
   | none => true

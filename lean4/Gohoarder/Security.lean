@@ -41,7 +41,7 @@ def blocksBySeverity (policy : Option ℕ) (vs : List Vuln) : Bool :=
 def decideSev (policy : Option ℕ) (now : ℤ) (bs : List Bypass) (vs : List Vuln) : Bool :=
   blocksBySeverity policy (remaining now bs vs)
 
-/-- The LOW branch before the fix: `len(result.Vulnerabilities) > 0`, bypasses ignored. -/
+/-- The LOW branch without the guard: `len(result.Vulnerabilities) > 0`, bypasses ignored. -/
 def decideLowOld (vs : List Vuln) : Bool := decide (0 < vs.length)
 
 theorem expired_bypass_inactive (now : ℤ) (b : Bypass) (h : b.expiresAt ≤ now) : activeAt now b = false := by
@@ -82,7 +82,7 @@ theorem bypass_monotone (policy : Option ℕ) (now : ℤ) (b : Bypass) (bs : Lis
     simp only [bypassedIds, List.filter_cons] at hmem ⊢
     split_ifs <;> simp_all
 
-/-- Before the fix, LOW blocked a package whose only vulnerability was bypassed. -/
+/-- Without the guard, LOW blocks a package whose only vulnerability was bypassed. -/
 theorem old_low_ignores_bypass :
     let vs := [Vuln.mk 1 1]
     let bs := [Bypass.mk 1 true true 100]
@@ -139,11 +139,11 @@ def servesDisabled : Bool := true
 
 /-! ### Retry input (`pkg/cache/cache.go` `store`, `ScanFile`; `scheduleRetry`) -/
 
-/-- Before the fix a retry reused the first scan's path. Remote storage scans a temp file removed
+/-- Without the guard a retry reused the first scan's path. Remote storage scans a temp file removed
 after the first attempt, so only local backends kept it. -/
 def retryReadableOld (localBackend : Bool) : Bool := localBackend
 
-/-- After the fix a retry whose file is gone re-reads the blob through the file source. -/
+/-- In the current code a retry whose file is gone re-reads the blob through the file source. -/
 def retryReadableNew (localBackend fileSourceSet : Bool) : Bool := localBackend || fileSourceSet
 
 theorem old_remote_retry_unreadable : retryReadableOld false = false := rfl
@@ -189,7 +189,7 @@ theorem npm_scan_keeps_cache_version (cacheVersion : String) :
     scanVersion "" cacheVersion = cacheVersion := by
   simp [scanVersion]
 
-/-- Before the fix scanners received the file name, which is never a release version. -/
+/-- Without the guard scanners received the file name, which is never a release version. -/
 theorem file_name_is_not_release_version :
     "requests-2.19.0-py3-none-any.whl" ≠ "2.19.0" := by decide
 

@@ -87,7 +87,7 @@ theorem purge_without_window_keeps_fresh (cutoff t : ℤ) (h : cutoff ≤ t) :
 inductive Outcome | served | refetched | error
   deriving DecidableEq
 
-/-- Before the fix: probe in `getOrFetch`, open after the singleflight; `purgedBetween` is a delete
+/-- Unguarded variant: probe in `getOrFetch`, open after the singleflight; `purgedBetween` is a delete
 between the two. -/
 def getOnce (present purgedBetween : Bool) : Outcome :=
   if present then (if purgedBetween then Outcome.error else Outcome.served) else Outcome.refetched
@@ -159,11 +159,11 @@ theorem evict_spares_unlisted (listed : List String) (new : String) (h : new ∉
 /-- One eviction pass: `n` listed rows of which `d` can be deleted; the rest are listed again. -/
 def passRemaining (n d : ℕ) : ℕ := n - d
 
-/-- Before the fix the loop continued on `n >= limit` only; a pass that deletes nothing re-lists
+/-- Without the guard the loop continued on `n >= limit` only; a pass that deletes nothing re-lists
 the same rows and never ends. -/
 theorem old_evict_is_stuck (n : ℕ) : passRemaining n 0 = n := by simp [passRemaining]
 
-/-- After the fix a pass continues only if it deleted a row, so the row count strictly falls. -/
+/-- In the current code a pass continues only if it deleted a row, so the row count strictly falls. -/
 theorem fixed_evict_measure_falls (n d : ℕ) (hd : 0 < d) (hdn : d ≤ n) : passRemaining n d < n := by
   unfold passRemaining; omega
 
@@ -171,10 +171,10 @@ theorem fixed_evict_measure_falls (n d : ℕ) (hd : 0 < d) (hdn : d ≤ n) : pas
 
 `pkg/storage/filesystem/filesystem.go` `Put`: `fs.used` tracks bytes on disk. -/
 
-/-- After the fix: an overwrite releases the bytes of the file it replaces. -/
+/-- Current code: an overwrite releases the bytes of the file it replaces. -/
 def usedAfterPut (used replaced written : ℕ) : ℕ := used - replaced + written
 
-/-- Before the fix: the replaced bytes stayed counted. -/
+/-- Unguarded variant: the replaced bytes stayed counted. -/
 def usedAfterPutOld (used written : ℕ) : ℕ := used + written
 
 /-- If `used` is the sum of the stored sizes, `other + replaced`, the counter stays exact. -/
@@ -192,11 +192,11 @@ theorem old_put_inflates_usage : usedAfterPutOld (usedAfterPutOld 0 400) 300 = 7
 
 def metaVersions : List String := ["list", "page", "latest", "metadata"]
 
-/-- After the fix the `.mod` / `.info` name suffix exempts Go entries only. -/
+/-- In the current code the `.mod` / `.info` name suffix exempts Go entries only. -/
 def scanExempt (registry : String) (nameSuffixMeta : Bool) (version : String) : Bool :=
   decide (version ∈ metaVersions) || (decide (registry = "go") && nameSuffixMeta)
 
-/-- Before the fix the suffix exempted any registry. -/
+/-- Without the guard the suffix exempted any registry. -/
 def scanExemptOld (nameSuffixMeta : Bool) (version : String) : Bool :=
   decide (version ∈ metaVersions) || nameSuffixMeta
 
@@ -208,10 +208,10 @@ theorem old_exempted_npm_package : scanExemptOld true "1.0.0" = true := by decid
 
 theorem go_metadata_still_exempt : scanExempt "go" true "v1.0.0" = true := by decide
 
-/-- `pkg/scanner/rescanner.go` before the fix: the worker skipped only the version names, not the Go suffixes. -/
+/-- `pkg/scanner/rescanner.go` without the guard: the worker skipped only the version names, not the Go suffixes. -/
 def rescanSkipOld (version : String) : Bool := decide (version ∈ metaVersions)
 
-/-- After the fix the worker asks `IsMetadataEntry`, the same predicate as the serve path. -/
+/-- In the current code the worker asks `IsMetadataEntry`, the same predicate as the serve path. -/
 def rescanSkip : String → Bool → String → Bool := scanExempt
 
 theorem old_rescan_scanned_go_metadata :

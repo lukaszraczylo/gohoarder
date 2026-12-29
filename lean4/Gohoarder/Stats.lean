@@ -93,8 +93,8 @@ theorem chartOld_drops_late_download : chartOld 1 2 < chartNew 1 2 := by decide
 
 /-! ### SQLite upsert (`aggregation_worker.go`, `sqlite_stats.go`) -/
 
-/-- A bucket is a list of stored rows; the chart sums them. Before the fix SQLite had no unique index,
-so `INSERT OR REPLACE` appended a row per pass. -/
+/-- A bucket is a list of stored rows; the chart sums them. Without a unique index,
+SQLite `INSERT OR REPLACE` appends a row per pass. -/
 def chartTotal (rows : List ℕ) : ℕ := rows.sum
 
 /-- Three passes over a bucket whose registry total is 3: three copies. -/

@@ -273,9 +273,7 @@ func (m *MockMetadataStore) GetStatsTrend(context.Context, time.Time) ([]*metada
 	return nil, nil
 }
 
-// API key methods are not used by the cache package; stub them out so the
-// mock continues to satisfy metadata.MetadataStore after the interface gained
-// API key persistence methods.
+// The cache does not use the API key methods; they only satisfy metadata.MetadataStore.
 func (m *MockMetadataStore) SaveAPIKey(ctx context.Context, key *metadata.APIKey) error {
 	return metadata.ErrNotImplemented
 }

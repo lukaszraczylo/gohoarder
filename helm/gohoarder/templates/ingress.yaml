@@ -23,7 +23,7 @@ spec:
     - host: {{ .Values.ingress.host | default (printf "%s.%s" "gohoarder" .Values.global.domain) | quote }}
       http:
         paths:
-          # Route all traffic to frontend (which now includes reverse proxy to backend)
+          # All traffic goes to the frontend, which answers 404 on package paths.
           - path: /
             pathType: Prefix
             backend:

@@ -513,7 +513,7 @@ func (s *GORMStoreV2TestSuite) Test_V2_AggregationWorker() {
 	s.NotNil(s.store.aggregationWorker)
 }
 
-// Test_V2_ConcurrentUpdates tests concurrent download count updates
+// Test_V2_ConcurrentUpdates applies repeated download count updates one after another.
 func (s *GORMStoreV2TestSuite) Test_V2_ConcurrentUpdates() {
 	// Create package
 	pkg := &metadata.Package{
@@ -528,7 +528,7 @@ func (s *GORMStoreV2TestSuite) Test_V2_ConcurrentUpdates() {
 	err := s.store.SavePackage(s.ctx, pkg)
 	s.NoError(err)
 
-	// SQLite: Sequential updates only (write lock prevents concurrent writes)
+	// Sequential: SQLite allows one writer at a time.
 	updateCount := 5
 	for i := 0; i < updateCount; i++ {
 		err = s.store.UpdateDownloadCount(s.ctx, "npm", "concurrent-test", "1.0.0")

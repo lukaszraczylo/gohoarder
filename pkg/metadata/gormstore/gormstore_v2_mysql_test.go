@@ -144,7 +144,7 @@ func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_SpecificFeatures() {
 
 // Test_MySQLV2_NoPartitioning tests that partition manager is nil for MySQL
 func (s *MySQLV2IntegrationTestSuite) Test_MySQLV2_NoPartitioning() {
-	// MySQL doesn't use our partition manager (uses native partitioning differently)
+	// Partitioning is PostgreSQL only.
 	s.Nil(s.store.partitionManager)
 }
 

@@ -246,7 +246,6 @@ func (h *Handler) handlePackageFile(ctx context.Context, w http.ResponseWriter, 
 	originalURL := r.URL.Query().Get("original_url")
 
 	// Direct file requests carry no original_url; build it from the upstream.
-	// (this handles direct file requests not from rewritten package pages)
 	if originalURL == "" {
 		originalURL = h.upstream + path
 	} else {
@@ -439,8 +438,6 @@ func extractPackageFileInfo(path string) (string, string) {
 // distribution never contains '-', so the version is the second segment. For sdists, zips and eggs it
 // is the last segment that starts with a digit: taking the first one would misread names such as
 // "2captcha-1.0.0" or "foo-2019bar-1.0".
-// intermediate digit segments (e.g. "foo-2019bar-1.0" → "2019bar"). The last
-// digit-starting segment is correct for those cases.
 func extractVersionFromFilename(base string, isWheel bool) string {
 	if isWheel {
 		// The distribution never contains '-', so the version immediately

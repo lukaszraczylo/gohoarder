@@ -27,8 +27,6 @@ const bootstrapProject = "bootstrap"
 //
 // The variable holds the raw key; only its bcrypt hash is stored (cost cfg.BcryptCost). The operator
 // removes the variable after the first boot.
-// the configured bcrypt cost (default DefaultCost) before storing. The
-// operator is expected to clear the env var after first successful boot.
 func BootstrapAdminFromEnv(ctx context.Context, store metadata.MetadataStore, cfg Config) error {
 	rawKey := os.Getenv(BootstrapAdminEnvVar)
 	if rawKey == "" {

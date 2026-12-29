@@ -286,7 +286,6 @@ func (s *Scanner) convertResult(vulns []GovulncheckVuln, registry, packageName, 
 		seen[vuln.OSV] = true
 
 		// govulncheck reports no severity; count every finding as HIGH.
-		// Default to HIGH for found vulnerabilities
 		severity := metadata.NormalizeSeverity("HIGH")
 		severityCounts[severity]++
 

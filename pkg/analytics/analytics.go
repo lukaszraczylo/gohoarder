@@ -119,7 +119,6 @@ func (e *Engine) TrackDownload(download PackageDownload) {
 	e.updateStats(download)
 
 	// flushLoop takes downloadsMu itself, so hold no lock when spawning it.
-	// itself; we must not hold any lock when spawning it.
 	if bufferFull {
 		go e.flush()
 	}
@@ -326,7 +325,6 @@ func (e *Engine) GetTotalStats() map[string]interface{} {
 }
 
 // flushLoop flushes the download buffer periodically.
-// Closes doneChan after the final flush so Close can wait for it.
 func (e *Engine) flushLoop() {
 	defer close(e.doneChan)
 	for {

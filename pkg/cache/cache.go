@@ -56,7 +56,6 @@ type Manager struct {
 }
 
 // SetBroadcaster sets where cache events are published; nil disables them. Safe for concurrent use.
-// access is guarded.
 func (m *Manager) SetBroadcaster(b events.Broadcaster) {
 	m.bcMu.Lock()
 	m.broadcaster = b
@@ -64,7 +63,6 @@ func (m *Manager) SetBroadcaster(b events.Broadcaster) {
 }
 
 // emit publishes an event without blocking: the websocket server drops it when its channel is full.
-// so we call directly rather than spawning a goroutine.
 func (m *Manager) emit(eventType string, payload map[string]interface{}) {
 	m.bcMu.RLock()
 	b := m.broadcaster
@@ -639,7 +637,6 @@ func (m *Manager) store(ctx context.Context, registry, name, version, releaseVer
 				log.Debug().Str("package", name).Str("path", filePath).Msg("Scanning package from storage path")
 			} else {
 				// Remote storage reuses the temp file, which avoids a second copy of the payload.
-				// payload into another temp file and avoids holding it in RAM.
 				filePath = tempPath
 				cleanupFunc = func() { _ = os.Remove(tempPath) } // #nosec G104 -- Cleanup
 				log.Debug().Str("package", name).Str("path", filePath).Msg("Scanning package from temp file")
@@ -956,8 +953,6 @@ func (m *Manager) trackDownload(registry, name, version string, size int64) {
 
 // Close stops the cleanup worker, then closes the storage and metadata backends. Safe to call more
 // than once.
-// Stops the cleanup worker, then closes storage and metadata backends.
-// Safe to call multiple times.
 func (m *Manager) Close() error {
 	var err error
 

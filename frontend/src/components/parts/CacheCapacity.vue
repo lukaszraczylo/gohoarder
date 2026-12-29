@@ -71,7 +71,7 @@ const rows = computed<RegistryUsage[]>(() =>
     .map(([registry, r]) => ({ registry, count: r.count ?? 0, size: r.size ?? 0, downloads: r.downloads ?? 0 }))
     .sort((a, b) => b.size - a.size),
 )
-// chart-1 and chart-2 are neighbouring teals in this theme, so each registry gets a distinct hue.
+// The chart-1 and chart-2 colours are neighbouring teals, so each registry gets a named tone.
 const REGISTRY_TONES: Record<string, DonutDatum['tone']> = { npm: 'info', go: 'primary', pypi: 'warning' }
 const SPARE_TONES: DonutDatum['tone'][] = ['danger', 'success', 'muted']
 const donut = computed<DonutDatum[]>(() =>

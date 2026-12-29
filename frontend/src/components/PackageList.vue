@@ -157,7 +157,7 @@ function filterItem(field: string, value: string): FilterItem {
   return { id: `f${nextFilterId++}`, field, operator: 'eq', value }
 }
 
-// The path segment is the pre-redesign way to pick a registry, so it still seeds the filter.
+// The registry filter can come from the route or from the query.
 const filterItems = ref<FilterItem[]>(
   [
     ...[props.registry || queryText('registry')].filter(Boolean).map((r) => filterItem('registry', r)),

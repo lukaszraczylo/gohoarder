@@ -402,7 +402,7 @@ function editBypass(bypass: Bypass) {
     target: bypass.target,
     reason: bypass.reason,
     created_by: bypass.created_by,
-    expires_in_hours: 168, // Default extension
+    expires_in_hours: 168, // saving an edit resets the expiry to this many hours from now
     applies_to: bypass.applies_to || '',
     notify_on_expiry: bypass.notify_on_expiry,
     active: bypass.active,

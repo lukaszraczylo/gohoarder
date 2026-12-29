@@ -19,7 +19,7 @@ function plural(n: number, unit: string): string {
   return `${n} ${unit}${n === 1 ? '' : 's'}`
 }
 
-/** Whole days, hours or minutes, using the largest unit that divides the span evenly. */
+/** Days or hours when they divide the span evenly, else rounded minutes. */
 export function formatDuration(seconds: number): string {
   if (seconds % SECONDS_PER_DAY === 0) return plural(seconds / SECONDS_PER_DAY, 'day')
   if (seconds % SECONDS_PER_HOUR === 0) return plural(seconds / SECONDS_PER_HOUR, 'hour')

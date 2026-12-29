@@ -56,7 +56,7 @@ interface RescanStatus {
   done: number
   failed: number
   elapsed_seconds?: number
-  /** Absent until the first artifact is processed. */
+  /** Present only during a run, after the first artifact is processed. */
   eta_seconds?: number
 }
 
@@ -127,7 +127,7 @@ function schedulePoll() {
     try {
       if ((await refresh()).running) schedulePoll()
     } catch {
-      // The next click shows the error; a failed poll must not toast every two seconds.
+      // Polling stops without a toast; the next admin action reports the error.
     }
   }, POLL_MS)
 }

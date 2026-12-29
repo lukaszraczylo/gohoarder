@@ -23,7 +23,6 @@ class StubWebSocket {
     StubWebSocket.instances.push(this)
   }
 
-  // Test helpers
   open(): void {
     this.readyState = StubWebSocket.OPEN
     this.onopen?.(new Event('open'))
@@ -39,7 +38,6 @@ class StubWebSocket {
     this.onclose?.({} as CloseEvent)
   }
 
-  // Real API
   send(payload: string): void {
     this.sent.push(payload)
   }

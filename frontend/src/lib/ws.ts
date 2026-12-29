@@ -75,7 +75,7 @@ function parseEvent(text: string): RealtimeEvent | null {
   if (!parsed || typeof parsed !== 'object') return null
   const obj = parsed as Record<string, unknown>
 
-  // Server may also emit `{ type: "pong" }` style control frames; ignore those.
+  // Unknown types, including the server's `pong`, are ignored.
   if (!isKnownEventType(obj.type)) return null
 
   const payloadSource = obj.payload ?? obj.data
@@ -145,9 +145,7 @@ export class WSClient {
     }
   }
 
-  /**
-   * Send a message. If not connected, queue (capped) and flush on open.
-   */
+  /** Sends a message; while disconnected, queues it (capped) and flushes on open. */
   send(msg: OutboundMessage): void {
     if (this.socket && this._connected && this.socket.readyState === 1) {
       try {
@@ -290,8 +288,7 @@ export class WSClient {
   }
 }
 
-// Test-only helpers — exported under a namespace so production code does not
-// reach into reconnect math accidentally.
+// Reconnect timing, for tests only.
 export const __wsInternals = {
   RECONNECT_BASE_MS,
   RECONNECT_MAX_MS,

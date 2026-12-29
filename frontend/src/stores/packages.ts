@@ -29,7 +29,7 @@ export interface VulnerabilityInfo {
   counts?: VulnerabilityCounts
   total?: number
   scannedAt?: string // ISO 8601 timestamp
-  isBlocked?: boolean // Whether download is blocked due to vulnerability thresholds
+  isBlocked?: boolean // the server refuses to serve it
   verdict?: ApiVerdict
   /** Why the package is held. */
   reason?: string
@@ -97,7 +97,7 @@ export const usePackageStore = defineStore('packages', () => {
     } catch (err: any) {
       console.error('Failed to fetch stats:', err)
       error.value = err.message
-      // Don't clear stats on error - keep showing the cached data
+      // Keep the previous stats on error.
     } finally {
       settle()
     }

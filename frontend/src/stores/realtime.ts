@@ -84,15 +84,14 @@ export const useRealtimeStore = defineStore('realtime', () => {
       for (const t of types) {
         unsubscribers.value.push(client.on(t, ingest))
       }
-      // Poll connected status — WSClient does not yet emit connection events;
-      // a 1s tick is acceptable here and avoids tight coupling.
+      // WSClient emits no connection events, so poll its status.
       const tick = setInterval(() => {
         connected.value = client.connected
       }, 1_000)
       unsubscribers.value.push(() => clearInterval(tick))
     }
     client.connect()
-    // Reflect the current state immediately so tests/UX don't wait a tick.
+    // Do not wait for the first tick.
     connected.value = client.connected
   }
 

@@ -1,6 +1,5 @@
 version: 2
 
-# Project metadata
 project_name: gohoarder
 
 # Pre-release hooks
@@ -10,7 +9,6 @@ before:
     # Download and setup Zig for cross-compilation (Linux only)
     - bash -c 'if [ "$(uname -s)" = "Linux" ]; then wget https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz -O /tmp/zig.tar.xz && ls -lh /tmp/zig.tar.xz && tar -xvf /tmp/zig.tar.xz -C /tmp && echo "/tmp/zig-x86_64-linux-0.15.2" >> $GITHUB_PATH; fi'
 
-# Build configuration
 # All binaries built using Zig for consistent cross-compilation
 # Zig handles CGO cross-compilation without platform-specific toolchains
 # Binaries are injected into Docker images (no Docker compilation)
@@ -93,7 +91,6 @@ builds:
           - CXX=/tmp/zig-x86_64-linux-0.15.2/zig c++ -target aarch64-linux-musl
       # darwin/arm64 builds natively on macOS runner (no Zig)
 
-# Archives for releases
 archives:
   - id: default
     name_template: >-
@@ -115,12 +112,10 @@ archives:
       - LICENSE
       - config.yaml.example
 
-# Checksum
 checksum:
   name_template: 'checksums.txt'
   algorithm: sha256
 
-# Snapshot configuration
 snapshot:
   version_template: "{{ incpatch .Version }}-next"
 
@@ -138,7 +133,6 @@ changelog:
       - '^Update go.mod'
       - 'README'
 
-# GitHub release configuration
 release:
   github:
     owner: lukaszraczylo

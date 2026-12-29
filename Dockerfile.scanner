@@ -30,23 +30,17 @@ RUN apk add --no-cache \
     go \
     && update-ca-certificates
 
-# Install Trivy for container scanning
 RUN curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/v0.76.2/contrib/install.sh | sh -s -- -b /usr/local/bin v0.76.2
 
-# Install Grype for vulnerability scanning
 RUN curl -sSfL https://raw.githubusercontent.com/anchore/grype/v0.121.2/install.sh | sh -s -- -b /usr/local/bin v0.121.2
 
-# Install govulncheck for Go vulnerability scanning
 COPY --from=govuln-builder /out/govulncheck /usr/local/bin/govulncheck
 
-# Install pip-audit for Python package vulnerability scanning
 RUN pip3 install --no-cache-dir pip-audit==2.10.1 --break-system-packages
 
-# Create non-root user
 RUN addgroup -g 1000 scanner && \
     adduser -D -u 1000 -G scanner scanner
 
-# Create necessary directories with proper permissions
 RUN mkdir -p /var/cache/gohoarder \
              /var/lib/gohoarder/metadata \
              /var/lib/trivy \
@@ -65,26 +59,20 @@ RUN mkdir -p /var/cache/gohoarder \
 COPY linux/${TARGETARCH}/gohoarder /usr/local/bin/gohoarder
 RUN chmod +x /usr/local/bin/gohoarder
 
-# Copy example config
 COPY config.yaml.example /etc/gohoarder/config.yaml.example
 
 WORKDIR /var/cache/gohoarder
 USER scanner
 
-# Expose metrics port
 EXPOSE 9091
 
-# Health check
 HEALTHCHECK --interval=60s --timeout=30s --start-period=10s --retries=3 \
     CMD ["/usr/local/bin/gohoarder", "version"] || exit 1
 
-# Environment variables for scanner mode
 ENV SCANNER_MODE=true \
     SCANNER_WORKERS=4 \
     SCANNER_INTERVAL=300
 
-# Run the scanner in background mode
-# The scanner runs the same serve command but uses SCANNER_MODE env var
-# and configuration to determine its role
+# The code does not read SCANNER_*: this image runs the same server as Dockerfile.server.
 ENTRYPOINT ["/usr/local/bin/gohoarder"]
 CMD ["serve"]

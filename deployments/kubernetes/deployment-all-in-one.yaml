@@ -1,6 +1,7 @@
 # GoHoarder - Kubernetes Deployment (All-in-One)
 # This manifest deploys all GoHoarder services under a single ingress
-# The frontend includes integrated nginx reverse proxy to the backend
+# The frontend proxies /api, /ws and /health to the server and answers 404 on /npm, /pypi, /go and
+# /metrics, so this Ingress does not serve package clients.
 #
 # Usage:
 # kubectl create namespace gohoarder
@@ -13,7 +14,6 @@
 # - Optional: cert-manager for TLS certificates
 
 ---
-# Namespace
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -23,7 +23,6 @@ metadata:
     app.kubernetes.io/component: namespace
 
 ---
-# ConfigMap for application configuration
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -51,7 +50,7 @@ metadata:
     app.kubernetes.io/component: storage
 spec:
   accessModes:
-    - ReadWriteMany  # Multiple pods can access for scanner + server
+    - ReadWriteMany  # server and scanner pods share it
   resources:
     requests:
       storage: 100Gi
@@ -223,7 +222,6 @@ spec:
           value: "1.0.0"
         - name: APP_NAME
           value: GoHoarder
-        # Backend proxy configuration (frontend includes nginx reverse proxy)
         - name: BACKEND_HOST
           value: gohoarder-server
         - name: BACKEND_PORT

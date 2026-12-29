@@ -92,7 +92,7 @@ handlers:
 # Authentication
 auth:
   enabled: true
-  adminApiKey: ""  # Will be auto-generated if empty
+  adminApiKey: ""  # the server does not read the generated key
 
 # Logging
 logging:

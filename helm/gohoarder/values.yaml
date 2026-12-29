@@ -1,13 +1,7 @@
-# Default values for gohoarder
-# This is a YAML-formatted file.
-# Declare variables to be passed into your templates.
 
-# Override the name of the chart
 nameOverride: ""
-# Override the full name of the chart
 fullnameOverride: ""
 
-# Global configuration
 global:
   # Base domain for the deployment
   domain: "gohoarder.local"
@@ -46,7 +40,6 @@ replicaCount:
   frontend: 1
   scanner: 1
 
-# Image configuration
 image:
   server:
     repository: ghcr.io/lukaszraczylo/gohoarder-server
@@ -63,22 +56,18 @@ image:
     pullPolicy: IfNotPresent
     tag: "latest"
 
-# Service Account
 serviceAccount:
   create: true
   annotations: {}
   name: ""
 
-# Pod annotations
 podAnnotations: {}
 
-# Pod security context
 podSecurityContext:
   fsGroup: 1000
   runAsNonRoot: true
   runAsUser: 1000
 
-# Container security context
 securityContext:
   allowPrivilegeEscalation: false
   capabilities:
@@ -86,7 +75,6 @@ securityContext:
     - ALL
   readOnlyRootFilesystem: true
 
-# Server configuration
 server:
   host: "0.0.0.0"
   port: 8080
@@ -117,14 +105,12 @@ server:
   #         key: password
   env: []
 
-  # Service configuration
   service:
     type: ClusterIP
     port: 80
     targetPort: 8080
     annotations: {}
 
-  # Resource limits
   resources:
     limits:
       cpu: 2000m
@@ -133,7 +119,6 @@ server:
       cpu: 500m
       memory: 512Mi
 
-  # Liveness and readiness probes
   livenessProbe:
     httpGet:
       path: /health
@@ -152,16 +137,12 @@ server:
     timeoutSeconds: 3
     failureThreshold: 3
 
-  # Node selector
   nodeSelector: {}
 
-  # Tolerations
   tolerations: []
 
-  # Affinity
   affinity: {}
 
-# Frontend configuration
 frontend:
   # Backend URL for API calls
   backendUrl: ""  # Auto-configured if empty
@@ -172,14 +153,12 @@ frontend:
   #     value: "https://api.example.com"
   env: []
 
-  # Service configuration
   service:
     type: ClusterIP
     port: 80
     targetPort: 80
     annotations: {}
 
-  # Resource limits
   resources:
     limits:
       cpu: 500m
@@ -188,7 +167,6 @@ frontend:
       cpu: 100m
       memory: 128Mi
 
-  # Liveness and readiness probes
   livenessProbe:
     httpGet:
       path: /
@@ -207,7 +185,6 @@ frontend:
   tolerations: []
   affinity: {}
 
-# Scanner configuration
 scanner:
   # Additional environment variables for scanner container
   # env:
@@ -215,7 +192,6 @@ scanner:
   #     value: "true"
   env: []
 
-  # Resource limits
   resources:
     limits:
       cpu: 2000m
@@ -228,7 +204,6 @@ scanner:
   tolerations: []
   affinity: {}
 
-# Storage configuration
 storage:
   # Storage backend: filesystem, s3, smb
   # For multiple server replicas:
@@ -237,12 +212,9 @@ storage:
   #   - NOT filesystem with ReadWriteOnce (RWO) or local storage
   backend: "filesystem"
 
-  # Filesystem storage
   filesystem:
-    # Storage class for PVC
     # For multiple replicas: use RWX-capable storage class (longhorn, nfs-client, cephfs, etc.)
     storageClass: ""
-    # Storage size
     size: "100Gi"
     # Access mode:
     #   ReadWriteOnce (RWO) - Single replica only
@@ -254,73 +226,42 @@ storage:
     # Existing PVC name (if you want to use existing PVC)
     existingClaim: ""
 
-  # S3 storage
   s3:
     endpoint: "s3.amazonaws.com"
     region: "us-east-1"
     bucket: "gohoarder-cache"
     accessKeyId: ""
     secretAccessKey: ""
-    # Use existing secret for S3 credentials
     existingSecret: ""
     useSSL: true
 
-  # SMB storage
   smb:
     host: ""
     share: ""
     username: ""
     password: ""
     domain: ""
-    # Use existing secret for SMB credentials
     existingSecret: ""
 
-# Metadata storage configuration
 metadata:
   # Backend: sqlite, postgresql, mysql
   #
-  # IMPORTANT: SQLite CANNOT be used with SMB/CIFS/NFS network storage!
-  # SQLite requires POSIX file locking which causes "database is locked" errors on network filesystems.
-  #
-  # Choose your configuration:
-  # 1. SQLite with local storage (development/single-node only)
-  #    - Set backend: sqlite
-  #    - Set sqlite.persistence.storageClass to a LOCAL storage class (e.g., "local-path")
-  #    - OR set sqlite.persistence.enabled: false to use emptyDir (data lost on pod restart)
-  #
-  # 2. PostgreSQL with any storage (RECOMMENDED for production)
-  #    - Set backend: postgresql
-  #    - Configure postgresql settings below
-  #    - Works with any storage including SMB/NFS
-  #    - Supports multiple replicas and high availability
-  #
-  # 3. MySQL/MariaDB with any storage (alternative to PostgreSQL)
-  #    - Set backend: mysql
-  #    - Configure mysql settings below
-  #    - Works with any storage including SMB/NFS
-  #
+  # SQLite needs POSIX file locks and fails with "database is locked" on SMB/CIFS/NFS. Use local
+  # storage or emptyDir with SQLite, and PostgreSQL or MySQL for several replicas.
   backend: "sqlite"
 
-  # SQLite configuration
-  # WARNING: Do NOT use SMB/CIFS/NFS storage classes with SQLite!
   sqlite:
-    # Use PVC for SQLite database
-    # IMPORTANT: storageClass must be LOCAL storage, NOT network storage (smb/nfs)
     persistence:
-      enabled: false  # Changed to false by default - use emptyDir unless you have local storage
-      storageClass: ""  # Must be local-path or similar LOCAL storage class if enabled
+      enabled: false  # false = emptyDir, data is lost with the pod
+      storageClass: ""  # local storage class only
       size: "10Gi"
       accessMode: "ReadWriteOnce"
       existingClaim: ""
-    # WAL mode provides better concurrency but doesn't work on network filesystems (SMB, NFS)
-    # Set to false when using network storage for the metadata volume
+    # WAL does not work on network filesystems.
     walMode: false
 
-  # PostgreSQL configuration
-  # Works with any storage including SMB/NFS
-  # Recommended for production deployments
   postgresql:
-    # Use bundled PostgreSQL (sets up postgresql subchart)
+    # The chart has no PostgreSQL subchart; point host at your own server.
     enabled: false
     host: "localhost"
     port: 5432
@@ -328,12 +269,8 @@ metadata:
     username: "gohoarder"
     password: ""
     sslMode: "disable"  # disable, require, verify-ca, verify-full
-    # Use existing secret for PostgreSQL credentials
     existingSecret: ""
 
-  # MySQL/MariaDB configuration
-  # Works with any storage including SMB/NFS
-  # Alternative to PostgreSQL for production deployments
   mysql:
     host: "localhost"
     port: 3306
@@ -342,34 +279,25 @@ metadata:
     password: ""
     charset: "utf8mb4"
     parseTime: true
-    # Use existing secret for MySQL credentials
     existingSecret: ""
 
-  # GORM connection pool settings (applies to all database backends)
-  # These settings control database connection pooling and performance
-  maxOpenConns: 25      # Maximum number of open connections to the database
-  maxIdleConns: 5       # Maximum number of idle connections in the pool
-  connMaxLifetime: 3600 # Maximum lifetime of a connection in seconds (1 hour)
-  logLevel: "warn"      # GORM log level: silent, error, warn, info
+  maxOpenConns: 25
+  maxIdleConns: 5
+  connMaxLifetime: 3600  # seconds
+  logLevel: "warn"  # silent, error, warn, info
 
-# Database migration configuration
 migration:
-  # Enable automatic database migrations via init containers
-  # When enabled, each pod will run migrations before starting the main container
-  # Gormigrate handles concurrency automatically - safe for multiple pods
+  # Runs migrations in a server init container.
   enabled: true
 
-  # Migration image configuration
   image:
     repository: ghcr.io/lukaszraczylo/gohoarder-migrate
     pullPolicy: IfNotPresent
     tag: "latest"  # Should match the application version
 
-  # Migration settings
   logLevel: "info"    # debug, info, warn, error
   timeout: "5m"       # Maximum time for migrations to complete
 
-  # Resource limits for migration init container
   resources:
     limits:
       cpu: 500m
@@ -378,7 +306,6 @@ migration:
       cpu: 100m
       memory: 128Mi
 
-# Cache configuration
 cache:
   defaultTTL: "24h"  # Freshness window for metadata pages; keep below the 72h client release-age gate
   cleanupInterval: "1h"
@@ -391,7 +318,6 @@ cache:
     pypi: "24h"
     go: "24h"
 
-# Security scanning configuration
 security:
   enabled: false
   blockOnSeverity: "high"  # none, low, medium, high, critical
@@ -449,21 +375,17 @@ security:
       checkChecksums: true
       blockSuspicious: false
 
-# Authentication configuration
 auth:
   enabled: true
   keyExpiration: "0"  # Never expire
   bcryptCost: 10
   auditLog: true
 
-  # Admin API key - will be auto-generated if not provided
+  # Stored in a Secret as ADMIN_API_KEY, which the server does not read. Empty = random on each render.
   adminApiKey: ""
-  # Use existing secret for admin API key
   existingSecret: ""
-  # Secret key name for admin API key
   secretKey: "admin-api-key"
 
-# Network configuration
 network:
   connectTimeout: "10s"
   readTimeout: "5m"
@@ -486,12 +408,10 @@ network:
     initialBackoff: "1s"
     maxBackoff: "30s"
 
-# Logging configuration
 logging:
   level: "info"  # debug, info, warn, error
   format: "json"  # json, pretty
 
-# Package handlers configuration
 handlers:
   go:
     enabled: true
@@ -508,7 +428,6 @@ handlers:
     upstreamUrl: "https://pypi.org"
     simpleApiUrl: "https://pypi.org/simple"
 
-# Ingress configuration
 ingress:
   enabled: false
   className: "nginx"
@@ -518,8 +437,7 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
 
-  # Single ingress routes all traffic to frontend
-  # Frontend now includes reverse proxy to backend (merged gateway functionality)
+  # The Ingress routes all traffic to the frontend, which answers 404 on /npm, /pypi, /go and /metrics.
   host: "gohoarder.local"
   tls:
     enabled: false
@@ -535,7 +453,6 @@ ingress:
     transport:
       serverName: ""
 
-# Autoscaling configuration
 autoscaling:
   enabled: false
   minReplicas: 1
@@ -543,12 +460,12 @@ autoscaling:
   targetCPUUtilizationPercentage: 80
   targetMemoryUtilizationPercentage: 80
 
-# Pod Disruption Budget
+# No template reads these values.
 podDisruptionBudget:
   enabled: false
   minAvailable: 1
 
-# Network Policy
+# No template reads these values.
 networkPolicy:
   enabled: false
   # Allow external access to server

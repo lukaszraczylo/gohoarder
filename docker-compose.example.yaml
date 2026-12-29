@@ -2,15 +2,16 @@ version: '3.8'
 
 # GoHoarder - Unified Deployment Example
 # This docker-compose file demonstrates deploying all GoHoarder services
-# The frontend includes integrated reverse proxy to the backend
+# The frontend proxies /api, /ws and /health to the backend. Package clients need port 8080 of the
+# server, which this file does not publish.
 
 services:
-  # Backend - Main application server
   gohoarder-server:
     image: ghcr.io/lukaszraczylo/gohoarder-server:latest
     container_name: gohoarder-server
     restart: unless-stopped
     environment:
+      # The code reads GOHOARDER_* variables only; the unprefixed ones below have no effect.
       # Application configuration
       - CONFIG_FILE=/config/config.yaml
       # Database
@@ -25,9 +26,7 @@ services:
       - LOG_LEVEL=info
       - LOG_FORMAT=json
     volumes:
-      # Configuration
       - ./config.yaml:/config/config.yaml:ro
-      # Data persistence
       - gohoarder-cache:/data/cache
       - gohoarder-metadata:/data/metadata
     networks:
@@ -39,7 +38,7 @@ services:
       retries: 3
       start_period: 5s
 
-  # Frontend - Web dashboard with integrated reverse proxy
+  # Frontend - web dashboard
   gohoarder-frontend:
     image: ghcr.io/lukaszraczylo/gohoarder-frontend:latest
     container_name: gohoarder-frontend
@@ -49,7 +48,6 @@ services:
       - API_BASE_URL=/api
       - APP_VERSION=1.0.0
       - APP_NAME=GoHoarder
-      # Backend proxy configuration (frontend includes nginx reverse proxy)
       - BACKEND_HOST=gohoarder-server
       - BACKEND_PORT=8080
       - SERVER_NAME=hoarder.i.raczylo.com
@@ -69,7 +67,7 @@ services:
       retries: 3
       start_period: 5s
 
-  # Scanner - Background vulnerability scanner (optional)
+  # Scanner (optional)
   gohoarder-scanner:
     image: ghcr.io/lukaszraczylo/gohoarder-scanner:latest
     container_name: gohoarder-scanner
@@ -88,8 +86,8 @@ services:
       - gohoarder-internal
     depends_on:
       - gohoarder-server
-    # Uncomment if you want to run scanner separately
-    # If commented out, scanning happens inline in the server
+    # This service runs `gohoarder serve`, a second server: the code does not read SCANNER_MODE,
+    # SCANNER_WORKERS or SCANNER_INTERVAL. Uncomment profiles to keep it from starting by default.
     # profiles:
     #   - scanner
 
@@ -117,7 +115,7 @@ volumes:
 # - Web UI: http://localhost or http://hoarder.i.raczylo.com
 # - API: http://localhost/api or http://hoarder.i.raczylo.com/api
 # - Health: http://localhost/health
-# - Metrics: http://localhost/metrics
+# - Metrics: port 8080 of the server; the frontend answers 404 on /metrics
 #
 # For production:
 # - Enable HTTPS in the frontend container (add SSL certificates to nginx)

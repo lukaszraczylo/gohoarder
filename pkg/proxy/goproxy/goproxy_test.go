@@ -24,10 +24,15 @@ func (blockingScanner) CheckVulnerabilities(context.Context, string, string, str
 
 func newHandler(t *testing.T, scanner cache.ScannerInterface, status int) *Handler {
 	t.Helper()
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	return newUpstreamHandler(t, scanner, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte("body"))
-	}))
+	})
+}
+
+func newUpstreamHandler(t *testing.T, scanner cache.ScannerInterface, serveUpstream http.HandlerFunc) *Handler {
+	t.Helper()
+	upstream := httptest.NewServer(serveUpstream)
 	t.Cleanup(upstream.Close)
 	store, err := filesystem.New(t.TempDir(), 1<<30)
 	if err != nil {

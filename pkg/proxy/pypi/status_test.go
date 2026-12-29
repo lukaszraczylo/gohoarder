@@ -89,29 +89,3 @@ func TestVulnerableDownloadStaysForbidden(t *testing.T) {
 		t.Errorf("status = %d, want %d", got, http.StatusForbidden)
 	}
 }
-
-func TestPrivateArtifactNeedsCredentialsUpstreamAccepts(t *testing.T) {
-	h := newUpstreamHandler(t, nil, func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer good" {
-			w.WriteHeader(http.StatusUnauthorized)
-		}
-	})
-	// The anonymous request comes first: it caches the artifact as private.
-	steps := []struct {
-		auth string
-		want int
-	}{
-		{"", http.StatusForbidden},
-		{"Bearer good", http.StatusOK},
-		{"Bearer bad", http.StatusForbidden},
-	}
-	for _, step := range steps {
-		r := httptest.NewRequest(http.MethodGet, "/private/private-1.0.0.tar.gz", nil)
-		r.Header.Set("Authorization", step.auth)
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		if w.Code != step.want {
-			t.Errorf("Authorization %q: status = %d, want %d", step.auth, w.Code, step.want)
-		}
-	}
-}

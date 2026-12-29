@@ -12,12 +12,12 @@ import (
 	gopath "path"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/lukaszraczylo/gohoarder/pkg/auth"
 	"github.com/lukaszraczylo/gohoarder/pkg/cache"
 	"github.com/lukaszraczylo/gohoarder/pkg/errors"
 	"github.com/lukaszraczylo/gohoarder/pkg/network"
+	"github.com/lukaszraczylo/gohoarder/pkg/proxy/gate"
 	"github.com/rs/zerolog/log"
 )
 
@@ -61,14 +61,14 @@ func (h *Handler) get(ctx context.Context, rawURL string, headers map[string]str
 
 // Handler implements the PyPI Simple API (PEP 503)
 type Handler struct {
-	cache           *cache.Manager
-	client          *network.Client
-	credExtractor   *auth.CredentialExtractor
-	credHasher      *auth.CredentialHasher
-	credValidator   *auth.PyPIValidator
-	validationCache *auth.ValidationCache
-	upstream        string
-	allowedHosts    []string
+	cache         *cache.Manager
+	client        *network.Client
+	credExtractor *auth.CredentialExtractor
+	credHasher    *auth.CredentialHasher
+	credValidator *auth.PyPIValidator
+	gate          *gate.Gate
+	upstream      string
+	allowedHosts  []string
 }
 
 // Config holds PyPI proxy configuration
@@ -95,14 +95,14 @@ func New(cacheManager *cache.Manager, client *network.Client, config Config) *Ha
 	}
 
 	return &Handler{
-		cache:           cacheManager,
-		client:          client,
-		upstream:        config.Upstream,
-		allowedHosts:    allowed,
-		credExtractor:   auth.NewCredentialExtractor(),
-		credHasher:      auth.NewCredentialHasher(),
-		credValidator:   auth.NewPyPIValidator(),
-		validationCache: auth.NewValidationCache(5 * time.Minute),
+		cache:         cacheManager,
+		client:        client,
+		upstream:      config.Upstream,
+		allowedHosts:  allowed,
+		credExtractor: auth.NewCredentialExtractor(),
+		credHasher:    auth.NewCredentialHasher(),
+		credValidator: auth.NewPyPIValidator(),
+		gate:          gate.New(cacheManager),
 	}
 }
 
@@ -136,20 +136,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleIndex(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	url := h.upstream + "/"
 
-	entry, err := h.cache.Get(ctx, "pypi", "index", "latest", func(ctx context.Context) (*cache.FetchResult, error) {
-		body, statusCode, err := h.get(ctx, url, nil)
-		if err != nil {
-			return nil, err
-		}
-		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
-			return &cache.FetchResult{Data: body, UpstreamURL: url, RequiresAuth: true, AuthProvider: h.credValidator.Provider()}, nil
-		}
-		if statusCode != http.StatusOK {
-			_ = body.Close()
-			return nil, &network.StatusError{Code: statusCode}
-		}
-		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
-	})
+	req := gate.Request{Registry: "pypi", Name: "index", Version: "latest", URL: url, Provider: h.credValidator.Provider()}
+	entry, err := h.gate.Get(ctx, req, gate.Fetch(req, h.get, h.credValidator.ValidateAccess))
 
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch PyPI index")
@@ -161,6 +149,11 @@ func (h *Handler) handleIndex(ctx context.Context, w http.ResponseWriter, r *htt
 			log.Warn().Err(cerr).Msg("Failed to close PyPI index body")
 		}
 	}()
+
+	if !h.gate.Allowed(ctx, entry.Package, h.credExtractor.Extract(r), url, h.credValidator.ValidateAccess) {
+		http.Error(w, "Access denied", http.StatusForbidden)
+		return
+	}
 
 	w.Header().Set("Content-Type", "text/html; charset=UTF-8")
 	_, _ = io.Copy(w, entry.Data) // #nosec G104 -- HTTP response write
@@ -184,20 +177,11 @@ func (h *Handler) handlePackagePage(ctx context.Context, w http.ResponseWriter, 
 		upstreamHeaders = map[string]string{"Accept": contentTypeJSON}
 	}
 
-	entry, err := h.cache.Get(ctx, "pypi", packageName, cacheVersion, func(ctx context.Context) (*cache.FetchResult, error) {
-		body, statusCode, err := h.get(ctx, url, upstreamHeaders)
-		if err != nil {
-			return nil, err
-		}
-		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
-			return &cache.FetchResult{Data: body, UpstreamURL: url, RequiresAuth: true, AuthProvider: h.credValidator.Provider()}, nil
-		}
-		if statusCode != http.StatusOK {
-			_ = body.Close()
-			return nil, &network.StatusError{Code: statusCode}
-		}
-		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
-	})
+	req := gate.Request{
+		Registry: "pypi", Name: packageName, Version: cacheVersion, URL: url,
+		Headers: upstreamHeaders, Provider: h.credValidator.Provider(),
+	}
+	entry, err := h.gate.Get(ctx, req, gate.Fetch(req, h.get, h.credValidator.ValidateAccess))
 
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch package page")
@@ -209,6 +193,11 @@ func (h *Handler) handlePackagePage(ctx context.Context, w http.ResponseWriter, 
 			log.Warn().Err(cerr).Msg("Failed to close PyPI package page body")
 		}
 	}()
+
+	if !h.gate.Allowed(ctx, entry.Package, h.credExtractor.Extract(r), url, h.credValidator.ValidateAccess) {
+		http.Error(w, "Access denied", http.StatusForbidden)
+		return
+	}
 
 	var buf bytes.Buffer
 	if _, err := io.Copy(&buf, entry.Data); err != nil {
@@ -323,25 +312,11 @@ func (h *Handler) handlePackageFile(ctx context.Context, w http.ResponseWriter, 
 		Bool("has_credentials", credentials != "").
 		Msg("Handling PyPI package file request")
 
-	entry, err := h.cache.Get(ctx, "pypi", packageName, cacheVersion, func(ctx context.Context) (*cache.FetchResult, error) {
-		headers := make(map[string]string)
-		if credentials != "" {
-			headers["Authorization"] = credentials
-		}
-
-		body, statusCode, err := h.get(ctx, originalURL, headers)
-		if err != nil {
-			return nil, err
-		}
-		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
-			return &cache.FetchResult{Data: body, UpstreamURL: originalURL, RequiresAuth: true, AuthProvider: h.credValidator.Provider(), ReleaseVersion: version}, nil
-		}
-		if statusCode != http.StatusOK {
-			_ = body.Close()
-			return nil, &network.StatusError{Code: statusCode}
-		}
-		return &cache.FetchResult{Data: body, UpstreamURL: originalURL, ReleaseVersion: version}, nil
-	})
+	req := gate.Request{
+		Registry: "pypi", Name: packageName, Version: cacheVersion, ReleaseVersion: version, URL: originalURL,
+		Credentials: credentials, Provider: h.credValidator.Provider(),
+	}
+	entry, err := h.gate.Get(ctx, req, gate.Fetch(req, h.get, h.credValidator.ValidateAccess))
 
 	if err != nil {
 		log.Error().Err(err).Str("url", originalURL).Msg("Failed to fetch package file")
@@ -360,56 +335,9 @@ func (h *Handler) handlePackageFile(ctx context.Context, w http.ResponseWriter, 
 		}
 	}()
 
-	// CRITICAL SECURITY CHECK: If package requires auth, validate credentials
-	// The validation cache is owned by this handler instance only, so the key
-	// uses the upstream artifact URL (originalURL). Uniquely identifies the
-	// artifact within this registry; no cross-registry collision (goproxy/npm
-	// keep their own independent instances).
-	if entry.Package != nil && entry.Package.RequiresAuth {
-		allowed, cached, reason := h.validationCache.Get(credHash, originalURL)
-		if cached {
-			if !allowed {
-				log.Warn().
-					Str("package", packageName).
-					Str("version", version).
-					Str("reason", reason).
-					Msg("Access denied (cached validation)")
-				http.Error(w, "Access denied", http.StatusForbidden)
-				return
-			}
-			log.Debug().
-				Str("package", packageName).
-				Str("version", version).
-				Msg("Access granted (cached validation)")
-		} else {
-			log.Debug().
-				Str("package", packageName).
-				Str("version", version).
-				Str("provider", entry.Package.AuthProvider).
-				Msg("Validating credentials with upstream")
-
-			allowed, err := h.credValidator.ValidateAccess(ctx, originalURL, credentials)
-			if err != nil {
-				reason = err.Error()
-			}
-
-			h.validationCache.Set(credHash, originalURL, allowed, reason)
-
-			if !allowed {
-				log.Warn().
-					Str("package", packageName).
-					Str("version", version).
-					Err(err).
-					Msg("Access denied by upstream")
-				http.Error(w, "Access denied", http.StatusForbidden)
-				return
-			}
-
-			log.Debug().
-				Str("package", packageName).
-				Str("version", version).
-				Msg("Access granted by upstream")
-		}
+	if !h.gate.Allowed(ctx, entry.Package, credentials, originalURL, h.credValidator.ValidateAccess) {
+		http.Error(w, "Access denied", http.StatusForbidden)
+		return
 	}
 
 	// Determine content type based on file extension

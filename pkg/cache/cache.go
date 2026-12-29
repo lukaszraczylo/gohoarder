@@ -137,9 +137,7 @@ type FetchResult struct {
 	ReleaseVersion string
 	// AuthProvider identifies the auth system (e.g. github, gitlab, custom).
 	AuthProvider string
-	// RequiresAuth is true when the upstream indicated the package is behind
-	// authentication (e.g. HTTP 401/403, or a private registry that demanded
-	// credentials).
+	// RequiresAuth is true unless anonymous callers may read the package.
 	RequiresAuth bool
 }
 
@@ -220,25 +218,39 @@ func New(storage storage.StorageBackend, metadata metadata.MetadataStore, scanne
 
 }
 
+// Get returns a cached package, fetching it on a miss. Concurrent calls for one key share one fetch.
 func (m *Manager) Get(ctx context.Context, registry, name, version string, fetchFunc FetchFunc) (*CacheEntry, error) {
 	key := fmt.Sprintf("%s/%s/%s", registry, name, version)
+	return m.open(ctx, func() (*CacheEntry, error) {
+		result, err, _ := m.sf.Do(key, func() (interface{}, error) {
+			return m.getOrFetch(ctx, registry, name, version, fetchFunc)
+		})
+		if err != nil {
+			return nil, err
+		}
+		return result.(*CacheEntry), nil
+	})
+}
 
+// GetUnshared is Get without joining a fetch in flight, for a caller whose credentials that fetch did
+// not use.
+func (m *Manager) GetUnshared(ctx context.Context, registry, name, version string, fetchFunc FetchFunc) (*CacheEntry, error) {
+	return m.open(ctx, func() (*CacheEntry, error) {
+		return m.getOrFetch(ctx, registry, name, version, fetchFunc)
+	})
+}
+
+// open resolves an entry and gives the caller its own reader: resolve returns no Data, because
+// concurrent callers must not share one.
+func (m *Manager) open(ctx context.Context, resolve func() (*CacheEntry, error)) (*CacheEntry, error) {
 	var openErr error
 	// A purge can delete the blob between the cache-hit probe and the open
 	// below. The second pass sees the miss and fetches again.
 	for attempt := 0; attempt < getAttempts; attempt++ {
-		result, err, _ := m.sf.Do(key, func() (interface{}, error) {
-			// getOrFetch returns no Data: concurrent waiters must not share one reader, so each opens its own
-			// below.
-			// single io.ReadCloser across concurrent waiters.
-			return m.getOrFetch(ctx, registry, name, version, fetchFunc)
-		})
-
+		entry, err := resolve()
 		if err != nil {
 			return nil, err
 		}
-
-		entry := result.(*CacheEntry)
 		if entry == nil || entry.Package == nil {
 			return nil, errors.New(errors.ErrCodeStorageFailure, "cache entry missing package metadata")
 		}
@@ -406,7 +418,6 @@ func (m *Manager) getOrFetch(ctx context.Context, registry, name, version string
 			case <-ticker.C:
 				// SecurityScanned gates the verdict: CheckVulnerabilities can report clean before all scanners
 				// finish.
-				// before all scanners have finished
 				pkg, err := m.metadata.GetPackage(scanCtx, registry, name, version)
 				if err != nil {
 					log.Debug().

@@ -4,32 +4,32 @@ package goproxy
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/lukaszraczylo/gohoarder/pkg/auth"
 	"github.com/lukaszraczylo/gohoarder/pkg/cache"
 	"github.com/lukaszraczylo/gohoarder/pkg/errors"
 	"github.com/lukaszraczylo/gohoarder/pkg/network"
+	"github.com/lukaszraczylo/gohoarder/pkg/proxy/gate"
 	"github.com/lukaszraczylo/gohoarder/pkg/vcs"
 	"github.com/rs/zerolog/log"
 )
 
 // Handler implements the GOPROXY protocol
 type Handler struct {
-	cache           *cache.Manager
-	client          *network.Client
-	credExtractor   *auth.CredentialExtractor
-	credHasher      *auth.CredentialHasher
-	credValidator   *auth.GoValidator
-	validationCache *auth.ValidationCache
-	gitFetcher      *vcs.GitFetcher
-	moduleBuilder   *vcs.ModuleBuilder
-	upstream        string
-	sumDBURL        string
+	cache         *cache.Manager
+	client        *network.Client
+	credExtractor *auth.CredentialExtractor
+	credValidator *auth.GoValidator
+	gate          *gate.Gate
+	gitFetcher    *vcs.GitFetcher
+	moduleBuilder *vcs.ModuleBuilder
+	upstream      string
+	sumDBURL      string
 }
 
 // Config holds Go proxy configuration
@@ -55,16 +55,15 @@ func New(cacheManager *cache.Manager, client *network.Client, config Config) *Ha
 	}
 
 	return &Handler{
-		cache:           cacheManager,
-		client:          client,
-		upstream:        config.Upstream,
-		sumDBURL:        config.SumDBURL,
-		credExtractor:   auth.NewCredentialExtractor(),
-		credHasher:      auth.NewCredentialHasher(),
-		credValidator:   auth.NewGoValidator(),
-		validationCache: auth.NewValidationCache(5 * time.Minute),
-		gitFetcher:      vcs.NewGitFetcher("", credStore),
-		moduleBuilder:   vcs.NewModuleBuilder(),
+		cache:         cacheManager,
+		client:        client,
+		upstream:      config.Upstream,
+		sumDBURL:      config.SumDBURL,
+		credExtractor: auth.NewCredentialExtractor(),
+		credValidator: auth.NewGoValidator(),
+		gate:          gate.New(cacheManager),
+		gitFetcher:    vcs.NewGitFetcher("", credStore),
+		moduleBuilder: vcs.NewModuleBuilder(),
 	}
 }
 
@@ -105,292 +104,132 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// moduleFile is one cached GOPROXY response.
+type moduleFile struct {
+	name        string
+	version     string
+	url         string
+	contentType string
+	what        string
+}
+
 // handleList handles /@v/list requests
 func (h *Handler) handleList(ctx context.Context, w http.ResponseWriter, r *http.Request, path string) {
-	url := h.upstream + path
-	modulePath := h.extractModulePath(path)
-
-	credentials := h.credExtractor.Extract(r)
-
-	entry, err := h.cache.Get(ctx, "go", modulePath, "list", func(ctx context.Context) (*cache.FetchResult, error) {
-		headers := make(map[string]string)
-		if credentials != "" {
-			headers["Authorization"] = credentials
-		}
-
-		body, statusCode, err := h.client.Get(ctx, url, headers)
-		if err != nil {
-			return nil, err
-		}
-		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
-			return &cache.FetchResult{Data: body, UpstreamURL: url, RequiresAuth: true, AuthProvider: h.credValidator.ProviderFor(modulePath)}, nil
-		}
-		if statusCode != http.StatusOK {
-			_ = body.Close() // #nosec G104 -- Cleanup, error not critical
-			return nil, &network.StatusError{Code: statusCode}
-		}
-		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
-	})
-
-	if err != nil {
-		log.Error().Err(err).Str("url", url).Msg("Failed to fetch version list")
-		http.Error(w, "Failed to fetch version list", network.ResponseStatus(err))
-		return
-	}
-	defer func() { _ = entry.Data.Close() }() // #nosec G104 -- Cleanup, error not critical
-
-	w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
-	_, _ = io.Copy(w, entry.Data) // #nosec G104 -- HTTP response write
+	h.serve(ctx, w, r, moduleFile{
+		name: h.extractModulePath(path), version: "list", url: h.upstream + path,
+		contentType: "text/plain; charset=UTF-8", what: "version list",
+	}, nil)
 }
 
 // handleInfo handles /@v/$version.info requests
 func (h *Handler) handleInfo(ctx context.Context, w http.ResponseWriter, r *http.Request, path string) {
-	url := h.upstream + path
-	modulePath := h.extractModulePath(path)
 	version := h.extractVersion(path, ".info")
-	// Use .info suffix to distinguish from .mod and .zip in cache
-	cacheKey := modulePath + "/@v/" + version + ".info"
-
-	credentials := h.credExtractor.Extract(r)
-
-	entry, err := h.cache.Get(ctx, "go", cacheKey, version, func(ctx context.Context) (*cache.FetchResult, error) {
-		headers := make(map[string]string)
-		if credentials != "" {
-			headers["Authorization"] = credentials
-		}
-
-		body, statusCode, err := h.client.Get(ctx, url, headers)
-		if err != nil {
-			return nil, err
-		}
-		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
-			return &cache.FetchResult{Data: body, UpstreamURL: url, RequiresAuth: true, AuthProvider: h.credValidator.ProviderFor(modulePath)}, nil
-		}
-		if statusCode != http.StatusOK {
-			_ = body.Close() // #nosec G104 -- Cleanup, error not critical
-			return nil, &network.StatusError{Code: statusCode}
-		}
-		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
-	})
-
-	if err != nil {
-		log.Error().Err(err).Str("url", url).Msg("Failed to fetch version info")
-		http.Error(w, "Failed to fetch version info", network.ResponseStatus(err))
-		return
-	}
-	defer func() { _ = entry.Data.Close() }() // #nosec G104 -- Cleanup, error not critical
-
-	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
-	_, _ = io.Copy(w, entry.Data) // #nosec G104 -- HTTP response write
+	h.serve(ctx, w, r, moduleFile{
+		name: h.extractModulePath(path) + "/@v/" + version + ".info", version: version, url: h.upstream + path,
+		contentType: "application/json; charset=UTF-8", what: "version info",
+	}, nil)
 }
 
 // handleMod handles /@v/$version.mod requests
 func (h *Handler) handleMod(ctx context.Context, w http.ResponseWriter, r *http.Request, path string) {
-	url := h.upstream + path
-	modulePath := h.extractModulePath(path)
-
-	credentials := h.credExtractor.Extract(r)
 	version := h.extractVersion(path, ".mod")
-	// Use .mod suffix to distinguish from .info and .zip in cache
-	cacheKey := modulePath + "/@v/" + version + ".mod"
-
-	entry, err := h.cache.Get(ctx, "go", cacheKey, version, func(ctx context.Context) (*cache.FetchResult, error) {
-		headers := make(map[string]string)
-		if credentials != "" {
-			headers["Authorization"] = credentials
-		}
-
-		body, statusCode, err := h.client.Get(ctx, url, headers)
-		if err != nil {
-			return nil, err
-		}
-		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
-			return &cache.FetchResult{Data: body, UpstreamURL: url, RequiresAuth: true, AuthProvider: h.credValidator.ProviderFor(modulePath)}, nil
-		}
-		if statusCode != http.StatusOK {
-			_ = body.Close() // #nosec G104 -- Cleanup, error not critical
-			return nil, &network.StatusError{Code: statusCode}
-		}
-		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
-	})
-
-	if err != nil {
-		log.Error().Err(err).Str("url", url).Msg("Failed to fetch go.mod")
-		http.Error(w, "Failed to fetch go.mod", network.ResponseStatus(err))
-		return
-	}
-	defer func() { _ = entry.Data.Close() }() // #nosec G104 -- Cleanup, error not critical
-
-	w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
-	_, _ = io.Copy(w, entry.Data) // #nosec G104 -- HTTP response write
+	h.serve(ctx, w, r, moduleFile{
+		name: h.extractModulePath(path) + "/@v/" + version + ".mod", version: version, url: h.upstream + path,
+		contentType: "text/plain; charset=UTF-8", what: "go.mod",
+	}, nil)
 }
 
 // handleZip handles /@v/$version.zip requests
 func (h *Handler) handleZip(ctx context.Context, w http.ResponseWriter, r *http.Request, path string) {
-	url := h.upstream + path
 	modulePath := h.extractModulePath(path)
 	version := h.extractVersion(path, ".zip")
-	// Use .zip suffix to distinguish from .info and .mod in cache
-	cacheKey := modulePath + "/@v/" + version + ".zip"
-
 	credentials := h.credExtractor.Extract(r)
-	credHash := h.credHasher.Hash(credentials)
 
-	log.Debug().
-		Str("path", path).
-		Str("module", modulePath).
-		Str("version", version).
-		Str("url", url).
-		Str("cred_hash", credHash).
-		Bool("has_credentials", credentials != "").
-		Msg("Handling Go module zip request")
-
-	entry, err := h.cache.Get(ctx, "go", cacheKey, version, func(ctx context.Context) (*cache.FetchResult, error) {
-		headers := make(map[string]string)
-		if credentials != "" {
-			headers["Authorization"] = credentials
-		}
-
-		body, statusCode, err := h.client.Get(ctx, url, headers)
-		if err == nil && statusCode == http.StatusOK {
-			return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
-		}
-
-		// If upstream failed with 404 or 403, try git fallback (private modules)
-		if statusCode == http.StatusNotFound || statusCode == http.StatusForbidden {
-			if body != nil {
-				_ = body.Close() // #nosec G104 -- Cleanup, error not critical
+	h.serve(ctx, w, r, moduleFile{
+		name: modulePath + "/@v/" + version + ".zip", version: version, url: h.upstream + path,
+		contentType: "application/zip", what: "module zip",
+	}, func(upstream cache.FetchFunc) cache.FetchFunc {
+		// A 404 or 403 from the proxy can be a private module, so try git.
+		return func(ctx context.Context) (*cache.FetchResult, error) {
+			result, err := upstream(ctx)
+			var status *network.StatusError
+			if !stderrors.As(err, &status) || (status.Code != http.StatusNotFound && status.Code != http.StatusForbidden) {
+				return result, err
 			}
-
-			log.Debug().
-				Str("module", modulePath).
-				Str("version", version).
-				Int("upstream_status", statusCode).
-				Msg("Upstream proxy returned not found, trying git fallback")
-
 			result, gitErr := h.fetchModuleFromGit(ctx, modulePath, version, credentials)
-			if gitErr != nil && statusCode == http.StatusNotFound {
-				return nil, fmt.Errorf("%w: %w", &network.StatusError{Code: statusCode}, gitErr)
+			if gitErr != nil {
+				return nil, fmt.Errorf("%w: %w", status, gitErr)
 			}
-			return result, gitErr
+			return result, nil
 		}
-
-		if body != nil {
-			_ = body.Close() // #nosec G104 -- Cleanup, error not critical
-		}
-		if err != nil {
-			return nil, err
-		}
-		return nil, &network.StatusError{Code: statusCode}
 	})
+}
 
+// handleLatest handles /@latest requests
+func (h *Handler) handleLatest(ctx context.Context, w http.ResponseWriter, r *http.Request, path string) {
+	h.serve(ctx, w, r, moduleFile{
+		name: h.extractModulePath(path), version: "latest", url: h.upstream + path,
+		contentType: "application/json; charset=UTF-8", what: "latest version",
+	}, nil)
+}
+
+// serve answers from the cache after the access check; wrap, if set, extends the upstream fetch.
+func (h *Handler) serve(ctx context.Context, w http.ResponseWriter, r *http.Request, file moduleFile,
+	wrap func(cache.FetchFunc) cache.FetchFunc) {
+	modulePath := h.extractModulePath(r.URL.Path)
+	credentials := h.credExtractor.Extract(r)
+
+	req := gate.Request{
+		Registry: "go", Name: file.name, Version: file.version, URL: file.url,
+		Credentials: credentials, Provider: h.credValidator.ProviderFor(modulePath),
+	}
+	fetch := gate.Fetch(req, h.client.Get, h.credValidator.ValidateProxyAccess)
+	if wrap != nil {
+		fetch = wrap(fetch)
+	}
+
+	entry, err := h.gate.Get(ctx, req, fetch)
 	if err != nil {
-		log.Error().Err(err).Str("url", url).Msg("Failed to fetch module zip")
+		log.Error().Err(err).Str("url", file.url).Msg("Failed to fetch " + file.what)
 
 		if ghErr, ok := err.(*errors.Error); ok && ghErr.Code == errors.ErrCodeSecurityViolation {
 			http.Error(w, fmt.Sprintf("Package blocked: %s", ghErr.Message), http.StatusForbidden)
 			return
 		}
 
-		http.Error(w, "Failed to fetch module zip", network.ResponseStatus(err))
+		http.Error(w, "Failed to fetch "+file.what, responseStatus(err))
 		return
 	}
 	defer func() { _ = entry.Data.Close() }() // #nosec G104 -- Cleanup, error not critical
 
-	// CRITICAL SECURITY CHECK: If module requires auth, validate credentials
-	// The auth validation cache is owned by this handler instance only, so its
-	// key may use the module path (modulePath) rather than a URL. The module path
-	// uniquely identifies the private module within this registry's cache; there
-	// is no cross-registry collision because npm/pypi use their own instances.
-	if entry.Package != nil && entry.Package.RequiresAuth {
-		allowed, cached, reason := h.validationCache.Get(credHash, modulePath)
-		if cached {
-			if !allowed {
-				log.Warn().
-					Str("module", modulePath).
-					Str("version", version).
-					Str("reason", reason).
-					Msg("Access denied (cached validation)")
-				http.Error(w, "Module not found", http.StatusNotFound)
-				return
-			}
-			log.Debug().
-				Str("module", modulePath).
-				Str("version", version).
-				Msg("Access granted (cached validation)")
-		} else {
-			log.Debug().
-				Str("module", modulePath).
-				Str("version", version).
-				Str("provider", entry.Package.AuthProvider).
-				Msg("Validating credentials with upstream")
-
-			allowed, err := h.credValidator.ValidateAccess(ctx, modulePath, credentials)
-			if err != nil {
-				reason = err.Error()
-			}
-
-			h.validationCache.Set(credHash, modulePath, allowed, reason)
-
-			if !allowed {
-				log.Warn().
-					Str("module", modulePath).
-					Str("version", version).
-					Err(err).
-					Msg("Access denied by upstream")
-				// Return 404 (same as GitHub does for private repos)
-				http.Error(w, "Module not found", http.StatusNotFound)
-				return
-			}
-
-			log.Debug().
-				Str("module", modulePath).
-				Str("version", version).
-				Msg("Access granted by upstream")
-		}
+	// A module built from git has no upstream file to ask about, so git decides.
+	target, check := modulePath, gate.CheckFunc(h.credValidator.ValidateAccess)
+	if entry.Package != nil && fromProxy(entry.Package.UpstreamURL) {
+		target, check = entry.Package.UpstreamURL, h.credValidator.ValidateProxyAccess
+	}
+	if !h.gate.Allowed(ctx, entry.Package, credentials, target, check) {
+		// 404, as GitHub answers for a private repository.
+		http.Error(w, "Module not found", http.StatusNotFound)
+		return
 	}
 
-	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Type", file.contentType)
 	_, _ = io.Copy(w, entry.Data) // #nosec G104 -- HTTP response write
-
 }
 
-// handleLatest handles /@latest requests
-func (h *Handler) handleLatest(ctx context.Context, w http.ResponseWriter, r *http.Request, path string) {
-	url := h.upstream + path
-	modulePath := h.extractModulePath(path)
+// fromProxy tells a GOPROXY file URL from the https://module@version of a git build.
+func fromProxy(upstreamURL string) bool {
+	return strings.Contains(upstreamURL, "/@v/") || strings.HasSuffix(upstreamURL, "/@latest")
+}
 
-	credentials := h.credExtractor.Extract(r)
-
-	entry, err := h.cache.Get(ctx, "go", modulePath, "latest", func(ctx context.Context) (*cache.FetchResult, error) {
-		headers := make(map[string]string)
-		if credentials != "" {
-			headers["Authorization"] = credentials
-		}
-
-		body, statusCode, err := h.client.Get(ctx, url, headers)
-		if err != nil {
-			return nil, err
-		}
-		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
-			return &cache.FetchResult{Data: body, UpstreamURL: url, RequiresAuth: true, AuthProvider: h.credValidator.ProviderFor(modulePath)}, nil
-		}
-		if statusCode != http.StatusOK {
-			_ = body.Close() // #nosec G104 -- Cleanup, error not critical
-			return nil, &network.StatusError{Code: statusCode}
-		}
-		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
-	})
-
-	if err != nil {
-		log.Error().Err(err).Str("url", url).Msg("Failed to fetch latest version")
-		http.Error(w, "Failed to fetch latest version", network.ResponseStatus(err))
-		return
+// responseStatus turns 401 and 403 into 404: the go command tries its next GOPROXY entry, such as
+// direct with the user's own credentials, only after 404 or 410.
+func responseStatus(err error) int {
+	status := network.ResponseStatus(err)
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return http.StatusNotFound
 	}
-	defer func() { _ = entry.Data.Close() }() // #nosec G104 -- Cleanup, error not critical
-
-	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
-	_, _ = io.Copy(w, entry.Data) // #nosec G104 -- HTTP response write
+	return status
 }
 
 // handleSumDB handles sumdb requests (checksum database)
@@ -469,8 +308,7 @@ func (h *Handler) fetchModuleFromGit(ctx context.Context, modulePath, version, c
 		return nil, fmt.Errorf("module zip build failed: %w", err)
 	}
 
-	// The UpstreamURL drops the git+ scheme so it stays a fetchable HTTPS URL. A private module is marked
-	// RequiresAuth.
+	// No "/@v/" here: fromProxy relies on it to route the access check to git.
 	sourceURL := fmt.Sprintf("https://%s@%s", modulePath, version)
 
 	log.Info().

@@ -23,6 +23,45 @@ type CredentialValidator interface {
 	Provider() string
 }
 
+// httpAccess reports whether credentials may read url. It asks with HEAD, and with a GET whose body
+// stays unread when the upstream does not allow HEAD. Every doubt is a refusal.
+func httpAccess(ctx context.Context, client *http.Client, url, credentials string) (bool, error) {
+	status, err := probe(ctx, client, http.MethodHead, url, credentials)
+	if status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented {
+		status, err = probe(ctx, client, http.MethodGet, url, credentials)
+	}
+	if err != nil {
+		log.Warn().Err(err).Str("url", url).Msg("Validation request failed, denying access")
+		return false, fmt.Errorf("validation failed: %w", err)
+	}
+
+	switch status {
+	case http.StatusOK, http.StatusNotModified:
+		return true, nil
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+		return false, fmt.Errorf("access denied: HTTP %d", status)
+	default:
+		log.Warn().Int("status", status).Str("url", url).Msg("Unexpected validation status, denying access")
+		return false, fmt.Errorf("unexpected status %d", status)
+	}
+}
+
+func probe(ctx context.Context, client *http.Client, method, url, credentials string) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	if credentials != "" {
+		req.Header.Set("Authorization", credentials)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	_ = resp.Body.Close() // #nosec G104 -- the status is all that is needed
+	return resp.StatusCode, nil
+}
+
 // NPMValidator validates npm registry credentials
 type NPMValidator struct {
 	client  *http.Client
@@ -46,33 +85,7 @@ func (v *NPMValidator) Provider() string {
 
 // ValidateAccess validates npm package access using HEAD request
 func (v *NPMValidator) ValidateAccess(ctx context.Context, packageURL string, credentials string) (bool, error) {
-	req, err := http.NewRequestWithContext(ctx, "HEAD", packageURL, nil)
-	if err != nil {
-		return false, err
-	}
-
-	if credentials != "" {
-		req.Header.Set("Authorization", credentials)
-	}
-
-	resp, err := v.client.Do(req)
-	if err != nil {
-		// Network error - fail closed. Caller decides any fallback policy.
-		log.Warn().Err(err).Str("url", packageURL).Msg("Validation request failed, denying access")
-		return false, fmt.Errorf("validation failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }() // #nosec G104 -- Cleanup, error not critical
-
-	switch resp.StatusCode {
-	case 200, 304:
-		return true, nil
-	case 401, 403, 404:
-		return false, fmt.Errorf("access denied: HTTP %d", resp.StatusCode)
-	default:
-		// Unexpected status - fail closed.
-		log.Warn().Int("status", resp.StatusCode).Str("url", packageURL).Msg("Unexpected validation status, denying access")
-		return false, fmt.Errorf("unexpected status %d", resp.StatusCode)
-	}
+	return httpAccess(ctx, v.client, packageURL, credentials)
 }
 
 // PyPIValidator validates PyPI registry credentials
@@ -98,43 +111,19 @@ func (v *PyPIValidator) Provider() string {
 
 // ValidateAccess validates PyPI package access using HEAD request
 func (v *PyPIValidator) ValidateAccess(ctx context.Context, packageURL string, credentials string) (bool, error) {
-	req, err := http.NewRequestWithContext(ctx, "HEAD", packageURL, nil)
-	if err != nil {
-		return false, err
-	}
-
-	if credentials != "" {
-		req.Header.Set("Authorization", credentials)
-	}
-
-	resp, err := v.client.Do(req)
-	if err != nil {
-		// Network error - fail closed. Caller decides any fallback policy.
-		log.Warn().Err(err).Str("url", packageURL).Msg("Validation request failed, denying access")
-		return false, fmt.Errorf("validation failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }() // #nosec G104 -- Cleanup, error not critical
-
-	switch resp.StatusCode {
-	case 200, 304:
-		return true, nil
-	case 401, 403, 404:
-		return false, fmt.Errorf("access denied: HTTP %d", resp.StatusCode)
-	default:
-		// Unexpected status - fail closed.
-		log.Warn().Int("status", resp.StatusCode).Str("url", packageURL).Msg("Unexpected validation status, denying access")
-		return false, fmt.Errorf("unexpected status %d", resp.StatusCode)
-	}
+	return httpAccess(ctx, v.client, packageURL, credentials)
 }
 
 // GoValidator validates Go module credentials
 type GoValidator struct {
+	client  *http.Client
 	timeout time.Duration
 }
 
 // NewGoValidator creates a new Go module credential validator
 func NewGoValidator() *GoValidator {
 	return &GoValidator{
+		client:  &http.Client{Timeout: 10 * time.Second},
 		timeout: 10 * time.Second,
 	}
 }
@@ -157,6 +146,11 @@ func (v *GoValidator) ProviderFor(modulePath string) string {
 	default:
 		return "git"
 	}
+}
+
+// ValidateProxyAccess checks a file that came from a module proxy over HTTP.
+func (v *GoValidator) ValidateProxyAccess(ctx context.Context, fileURL, credentials string) (bool, error) {
+	return httpAccess(ctx, v.client, fileURL, credentials)
 }
 
 // ValidateAccess validates Go module access using git ls-remote

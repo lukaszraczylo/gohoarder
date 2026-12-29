@@ -10,12 +10,12 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/lukaszraczylo/gohoarder/pkg/auth"
 	"github.com/lukaszraczylo/gohoarder/pkg/cache"
 	"github.com/lukaszraczylo/gohoarder/pkg/errors"
 	"github.com/lukaszraczylo/gohoarder/pkg/network"
+	"github.com/lukaszraczylo/gohoarder/pkg/proxy/gate"
 	"github.com/rs/zerolog/log"
 )
 
@@ -24,13 +24,13 @@ const routePrefix = "/npm/"
 
 // Handler implements the NPM registry protocol
 type Handler struct {
-	cache           *cache.Manager
-	client          *network.Client
-	credExtractor   *auth.CredentialExtractor
-	credHasher      *auth.CredentialHasher
-	credValidator   *auth.NPMValidator
-	validationCache *auth.ValidationCache
-	upstream        string
+	cache         *cache.Manager
+	client        *network.Client
+	credExtractor *auth.CredentialExtractor
+	credHasher    *auth.CredentialHasher
+	credValidator *auth.NPMValidator
+	gate          *gate.Gate
+	upstream      string
 }
 
 // Config holds NPM proxy configuration
@@ -45,13 +45,13 @@ func New(cacheManager *cache.Manager, client *network.Client, config Config) *Ha
 	}
 
 	return &Handler{
-		cache:           cacheManager,
-		client:          client,
-		upstream:        config.Upstream,
-		credExtractor:   auth.NewCredentialExtractor(),
-		credHasher:      auth.NewCredentialHasher(),
-		credValidator:   auth.NewNPMValidator(),
-		validationCache: auth.NewValidationCache(5 * time.Minute),
+		cache:         cacheManager,
+		client:        client,
+		upstream:      config.Upstream,
+		credExtractor: auth.NewCredentialExtractor(),
+		credHasher:    auth.NewCredentialHasher(),
+		credValidator: auth.NewNPMValidator(),
+		gate:          gate.New(cacheManager),
 	}
 }
 
@@ -113,20 +113,8 @@ func (h *Handler) handleMetadata(ctx context.Context, w http.ResponseWriter, r *
 		cacheVersion = "metadata/" + v
 	}
 
-	entry, err := h.cache.Get(ctx, "npm", packageName, cacheVersion, func(ctx context.Context) (*cache.FetchResult, error) {
-		body, statusCode, fetchErr := h.client.Get(ctx, url, nil)
-		if fetchErr != nil {
-			return nil, fetchErr
-		}
-		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
-			return &cache.FetchResult{Data: body, UpstreamURL: url, RequiresAuth: true, AuthProvider: h.credValidator.Provider()}, nil
-		}
-		if statusCode != http.StatusOK {
-			_ = body.Close()
-			return nil, &network.StatusError{Code: statusCode}
-		}
-		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
-	})
+	req := gate.Request{Registry: "npm", Name: packageName, Version: cacheVersion, URL: url, Provider: h.credValidator.Provider()}
+	entry, err := h.gate.Get(ctx, req, gate.Fetch(req, h.client.Get, h.credValidator.ValidateAccess))
 
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch package metadata")
@@ -138,6 +126,11 @@ func (h *Handler) handleMetadata(ctx context.Context, w http.ResponseWriter, r *
 			log.Warn().Err(cerr).Msg("Failed to close NPM metadata body")
 		}
 	}()
+
+	if !h.gate.Allowed(ctx, entry.Package, h.credExtractor.Extract(r), url, h.credValidator.ValidateAccess) {
+		http.Error(w, "Access denied", http.StatusForbidden)
+		return
+	}
 
 	var buf bytes.Buffer
 	if _, copyErr := io.Copy(&buf, entry.Data); copyErr != nil {
@@ -186,25 +179,11 @@ func (h *Handler) handleTarball(ctx context.Context, w http.ResponseWriter, r *h
 		Str("cred_hash", credHash).
 		Bool("has_credentials", credentials != "").
 		Msg("Handling tarball request")
-	entry, err := h.cache.Get(ctx, "npm", packageName, version, func(ctx context.Context) (*cache.FetchResult, error) {
-		headers := make(map[string]string)
-		if credentials != "" {
-			headers["Authorization"] = credentials
-		}
-
-		body, statusCode, fetchErr := h.client.Get(ctx, url, headers)
-		if fetchErr != nil {
-			return nil, fetchErr
-		}
-		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
-			return &cache.FetchResult{Data: body, UpstreamURL: url, RequiresAuth: true, AuthProvider: h.credValidator.Provider()}, nil
-		}
-		if statusCode != http.StatusOK {
-			_ = body.Close()
-			return nil, &network.StatusError{Code: statusCode}
-		}
-		return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
-	})
+	req := gate.Request{
+		Registry: "npm", Name: packageName, Version: version, URL: url,
+		Credentials: credentials, Provider: h.credValidator.Provider(),
+	}
+	entry, err := h.gate.Get(ctx, req, gate.Fetch(req, h.client.Get, h.credValidator.ValidateAccess))
 
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch package tarball")
@@ -223,56 +202,9 @@ func (h *Handler) handleTarball(ctx context.Context, w http.ResponseWriter, r *h
 		}
 	}()
 
-	// CRITICAL SECURITY CHECK: If package requires auth, validate credentials
-	// The validation cache is owned by this handler instance only, so the key
-	// uses the upstream tarball URL. Uniquely identifies the artifact within
-	// this registry; no cross-registry collision (goproxy/pypi keep their own
-	// independent instances).
-	if entry.Package != nil && entry.Package.RequiresAuth {
-		allowed, cached, reason := h.validationCache.Get(credHash, url)
-		if cached {
-			if !allowed {
-				log.Warn().
-					Str("package", packageName).
-					Str("version", version).
-					Str("reason", reason).
-					Msg("Access denied (cached validation)")
-				http.Error(w, "Access denied", http.StatusForbidden)
-				return
-			}
-			log.Debug().
-				Str("package", packageName).
-				Str("version", version).
-				Msg("Access granted (cached validation)")
-		} else {
-			log.Debug().
-				Str("package", packageName).
-				Str("version", version).
-				Str("provider", entry.Package.AuthProvider).
-				Msg("Validating credentials with upstream")
-
-			allowed, err := h.credValidator.ValidateAccess(ctx, url, credentials)
-			if err != nil {
-				reason = err.Error()
-			}
-
-			h.validationCache.Set(credHash, url, allowed, reason)
-
-			if !allowed {
-				log.Warn().
-					Str("package", packageName).
-					Str("version", version).
-					Err(err).
-					Msg("Access denied by upstream")
-				http.Error(w, "Access denied", http.StatusForbidden)
-				return
-			}
-
-			log.Debug().
-				Str("package", packageName).
-				Str("version", version).
-				Msg("Access granted by upstream")
-		}
+	if !h.gate.Allowed(ctx, entry.Package, credentials, url, h.credValidator.ValidateAccess) {
+		http.Error(w, "Access denied", http.StatusForbidden)
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/octet-stream")

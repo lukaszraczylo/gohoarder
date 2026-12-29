@@ -185,6 +185,9 @@ func (s *GORMStoreV2TestSuite) Test_V2_DeletePackage_Success() {
 		Where("name = ?", "delete-test").
 		Count(&count)
 	s.Equal(int64(1), count)
+	live, err := s.store.Count(s.ctx)
+	s.NoError(err)
+	s.Zero(live)
 }
 
 // A soft-deleted row keeps its unique storage_key, and a save of the same key must still succeed.
@@ -418,36 +421,6 @@ func (s *GORMStoreV2TestSuite) Test_V2_RegistryCache() {
 	_, err = s.store.getRegistryID("nonexistent")
 	s.Error(err)
 	s.Contains(err.Error(), "not found")
-}
-
-func (s *GORMStoreV2TestSuite) Test_V2_SoftDelete() {
-	pkg := &metadata.Package{
-		Registry:     "npm",
-		Name:         "soft-delete",
-		Version:      "1.0.0",
-		StorageKey:   "npm/soft-delete/1.0.0.tgz",
-		Size:         1000,
-		CachedAt:     time.Now(),
-		LastAccessed: time.Now(),
-	}
-	err := s.store.SavePackage(s.ctx, pkg)
-	s.NoError(err)
-
-	err = s.store.DeletePackage(s.ctx, "npm", "soft-delete", "1.0.0")
-	s.NoError(err)
-
-	count, err := s.store.Count(s.ctx)
-	s.NoError(err)
-	s.Equal(0, count)
-
-	var pkgModel PackageModel
-	err = s.store.db.Unscoped().Where("name = ?", "soft-delete").First(&pkgModel).Error
-	s.NoError(err)
-	s.NotNil(pkgModel.DeletedAt)
-}
-
-func (s *GORMStoreV2TestSuite) Test_V2_AggregationWorker() {
-	s.NotNil(s.store.aggregationWorker)
 }
 
 func (s *GORMStoreV2TestSuite) Test_V2_ConcurrentUpdates() {
@@ -690,20 +663,15 @@ func (s *GORMStoreV2TestSuite) Test_V2_GetActiveCVEBypasses() {
 	}
 	err = s.store.SaveCVEBypass(s.ctx, inactiveBypass)
 	s.NoError(err)
+	// The app deactivates by update; a create ignores Active=false.
+	inactiveBypass.Active = false
+	s.Require().NoError(s.store.SaveCVEBypass(s.ctx, inactiveBypass))
 
 	bypasses, err := s.store.GetActiveCVEBypasses(s.ctx)
 	s.NoError(err)
 
-	found := false
-	for _, b := range bypasses {
-		if b.Target == uniqueTarget {
-			found = true
-			break
-		}
-		s.True(b.Active)
-		s.True(b.ExpiresAt.After(time.Now()))
-	}
-	s.True(found, "Should find our unique active bypass")
+	s.Require().Len(bypasses, 1)
+	s.Equal(uniqueTarget, bypasses[0].Target)
 }
 
 func (s *GORMStoreV2TestSuite) Test_V2_ListCVEBypasses() {
@@ -764,7 +732,7 @@ func (s *GORMStoreV2TestSuite) Test_V2_ListCVEBypasses() {
 	}
 	page1, err := s.store.ListCVEBypasses(s.ctx, opts)
 	s.NoError(err)
-	s.LessOrEqual(len(page1), 1)
+	s.Len(page1, 1)
 }
 
 func (s *GORMStoreV2TestSuite) Test_V2_DeleteCVEBypass() {
@@ -827,7 +795,7 @@ func (s *GORMStoreV2TestSuite) Test_V2_CleanupExpiredBypasses() {
 
 	count, err := s.store.CleanupExpiredBypasses(s.ctx)
 	s.NoError(err)
-	s.GreaterOrEqual(count, 3)
+	s.Equal(3, count)
 
 	active, err := s.store.GetActiveCVEBypasses(s.ctx)
 	s.NoError(err)

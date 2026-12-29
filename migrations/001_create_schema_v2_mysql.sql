@@ -1,16 +1,7 @@
--- GoHoarder Database Schema V2 - MySQL/MariaDB
--- Optimized for multi-user production deployments
--- Created: 2026-01-03
--- Requires: MySQL 8.0+ or MariaDB 10.5+
+-- Reference schema for MySQL/MariaDB (MySQL 8.0+, MariaDB 10.5+). The server does not run this file: it builds its schema with GORM.
 
--- Set charset and collation
 SET NAMES utf8mb4;
 SET CHARACTER SET utf8mb4;
-
--- ============================================================================
--- TABLE: registries
--- Purpose: Normalized registry data (eliminates repeated strings)
--- ============================================================================
 
 CREATE TABLE IF NOT EXISTS registries (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -27,41 +18,32 @@ CREATE TABLE IF NOT EXISTS registries (
     INDEX idx_registry_enabled (enabled, deleted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ============================================================================
--- TABLE: packages
--- Purpose: Core package metadata with denormalized counts for performance
--- ============================================================================
-
 CREATE TABLE IF NOT EXISTS packages (
     id                  BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     registry_id         INT UNSIGNED NOT NULL,
     name                VARCHAR(255) NOT NULL,
     version             VARCHAR(100) NOT NULL,
 
-    -- Storage information
     storage_key         VARCHAR(512) UNIQUE NOT NULL,
     size                BIGINT NOT NULL,
     checksum_md5        CHAR(32),
     checksum_sha256     CHAR(64),
     upstream_url        VARCHAR(1024),
 
-    -- Cache management
     cached_at           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_accessed       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expires_at          TIMESTAMP NULL,
     access_count        BIGINT NOT NULL DEFAULT 0,
 
-    -- Security (denormalized for performance)
+    -- Copies of the latest scan result
     security_scanned    BOOLEAN NOT NULL DEFAULT FALSE,
     last_scanned_at     TIMESTAMP NULL,
     vulnerability_count INT NOT NULL DEFAULT 0,
     highest_severity    VARCHAR(20),
 
-    -- Authentication
     requires_auth       BOOLEAN NOT NULL DEFAULT FALSE,
     auth_provider       VARCHAR(50),
 
-    -- Audit trail
     created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted_at          TIMESTAMP NULL,
@@ -79,11 +61,6 @@ CREATE TABLE IF NOT EXISTS packages (
     INDEX idx_package_severity (highest_severity),
     INDEX idx_package_security_scanned (security_scanned, deleted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ============================================================================
--- TABLE: package_metadata
--- Purpose: Structured metadata (1:1 with packages)
--- ============================================================================
 
 CREATE TABLE IF NOT EXISTS package_metadata (
     package_id  BIGINT UNSIGNED PRIMARY KEY,
@@ -104,11 +81,6 @@ CREATE TABLE IF NOT EXISTS package_metadata (
     INDEX idx_metadata_license (license)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ============================================================================
--- TABLE: vulnerabilities
--- Purpose: Normalized vulnerability data (each CVE stored once)
--- ============================================================================
-
 CREATE TABLE IF NOT EXISTS vulnerabilities (
     id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     cve_id        VARCHAR(50) UNIQUE NOT NULL,
@@ -128,11 +100,6 @@ CREATE TABLE IF NOT EXISTS vulnerabilities (
     INDEX idx_vuln_cvss (cvss DESC),
     INDEX idx_vuln_published (published_at DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ============================================================================
--- TABLE: package_vulnerabilities
--- Purpose: Many-to-many relationship between packages and vulnerabilities
--- ============================================================================
 
 CREATE TABLE IF NOT EXISTS package_vulnerabilities (
     id                BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -155,11 +122,6 @@ CREATE TABLE IF NOT EXISTS package_vulnerabilities (
     INDEX idx_pkg_vuln_scanner (scanner),
     INDEX idx_pkg_vuln_bypassed (bypassed)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ============================================================================
--- TABLE: scan_results
--- Purpose: Security scan results with severity breakdown
--- ============================================================================
 
 CREATE TABLE IF NOT EXISTS scan_results (
     id             BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -186,11 +148,6 @@ CREATE TABLE IF NOT EXISTS scan_results (
     INDEX idx_scan_status (status),
     INDEX idx_scan_vuln_count (vuln_count)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ============================================================================
--- TABLE: cve_bypasses
--- Purpose: CVE bypass rules with usage tracking
--- ============================================================================
 
 CREATE TABLE IF NOT EXISTS cve_bypasses (
     id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -219,12 +176,7 @@ CREATE TABLE IF NOT EXISTS cve_bypasses (
     INDEX idx_bypass_created_by (created_by(100))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ============================================================================
--- TABLE: download_events
--- Purpose: High-volume time-series data
--- Note: MySQL doesn't support native partitioning as elegantly as PostgreSQL
--- Consider manual partitioning or TimescaleDB if needed
--- ============================================================================
+-- Not partitioned, unlike the PostgreSQL schema.
 
 CREATE TABLE IF NOT EXISTS download_events (
     id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -240,11 +192,6 @@ CREATE TABLE IF NOT EXISTS download_events (
     INDEX idx_download_events_registry (registry_id),
     INDEX idx_download_events_time (downloaded_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ============================================================================
--- TABLE: download_stats_hourly
--- Purpose: Pre-aggregated hourly statistics
--- ============================================================================
 
 CREATE TABLE IF NOT EXISTS download_stats_hourly (
     id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -263,11 +210,6 @@ CREATE TABLE IF NOT EXISTS download_stats_hourly (
     UNIQUE INDEX idx_stats_hourly_composite (registry_id, IFNULL(package_id, 0), time_bucket),
     INDEX idx_stats_hourly_time (time_bucket DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- ============================================================================
--- TABLE: download_stats_daily
--- Purpose: Pre-aggregated daily statistics
--- ============================================================================
 
 CREATE TABLE IF NOT EXISTS download_stats_daily (
     id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -288,11 +230,6 @@ CREATE TABLE IF NOT EXISTS download_stats_daily (
     INDEX idx_stats_daily_time (time_bucket DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ============================================================================
--- TABLE: audit_log
--- Purpose: Audit trail for compliance
--- ============================================================================
-
 CREATE TABLE IF NOT EXISTS audit_log (
     id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     entity_type VARCHAR(50) NOT NULL,
@@ -309,10 +246,6 @@ CREATE TABLE IF NOT EXISTS audit_log (
     INDEX idx_audit_log_timestamp (timestamp DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ============================================================================
--- SEED DATA: Default registries
--- ============================================================================
-
 INSERT INTO registries (name, display_name, upstream_url, enabled, scan_by_default) VALUES
     ('npm', 'NPM Registry', 'https://registry.npmjs.org', TRUE, TRUE),
     ('pypi', 'PyPI', 'https://pypi.org', TRUE, TRUE),
@@ -320,10 +253,6 @@ INSERT INTO registries (name, display_name, upstream_url, enabled, scan_by_defau
 ON DUPLICATE KEY UPDATE
     display_name = VALUES(display_name),
     upstream_url = VALUES(upstream_url);
-
--- ============================================================================
--- VIEWS: Convenience views for common queries
--- ============================================================================
 
 CREATE OR REPLACE VIEW v_vulnerable_packages AS
 SELECT
@@ -346,9 +275,7 @@ ORDER BY
     END,
     p.vulnerability_count DESC;
 
--- ============================================================================
 -- PERFORMANCE TUNING RECOMMENDATIONS
--- ============================================================================
 
 -- Set InnoDB buffer pool size to 50-70% of RAM
 -- SET GLOBAL innodb_buffer_pool_size = 4294967296; -- 4GB
@@ -360,9 +287,5 @@ ORDER BY
 -- Optimize for SSD
 -- SET GLOBAL innodb_flush_log_at_trx_commit = 2;
 -- SET GLOBAL innodb_io_capacity = 2000;
-
--- ============================================================================
--- COMPLETE
--- ============================================================================
 
 SELECT 'Schema V2 created successfully for MySQL/MariaDB!' AS status;

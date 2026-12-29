@@ -9,8 +9,7 @@ import (
 	"github.com/lukaszraczylo/gohoarder/pkg/config"
 )
 
-// A host-only api_url (the previously documented value) must still reach the
-// query endpoint.
+// A host-only api_url must still reach the query endpoint.
 func TestScan_HostOnlyAPIURLUsesQueryEndpoint(t *testing.T) {
 	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

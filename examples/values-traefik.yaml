@@ -3,8 +3,7 @@
 # This configuration uses Traefik IngressRoute instead of standard Kubernetes Ingress
 # to better handle scoped npm packages with encoded slashes.
 #
-# IMPORTANT: You must also configure your Traefik deployment to allow encoded slashes.
-# See docs/TRAEFIK_ENCODED_SLASHES.md for Traefik configuration steps.
+# IMPORTANT: Traefik itself must also be configured to allow encoded slashes.
 
 nameOverride: "gohoarder"
 fullnameOverride: ""

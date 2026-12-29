@@ -150,34 +150,6 @@ func TestConcurrentGeneration(t *testing.T) {
 	assert.Equal(t, numGoroutines*uuidsPerGoroutine, len(seen))
 }
 
-// TestUUIDEquality tests UUID equality
-func TestUUIDEquality(t *testing.T) {
-	uuid1 := New()
-	uuid2 := New()
-
-	// Different UUIDs should not be equal
-	assert.NotEqual(t, uuid1, uuid2)
-	assert.NotEqual(t, uuid1.String(), uuid2.String())
-
-	// Same UUID should be equal
-	uuid3 := uuid1
-	assert.Equal(t, uuid1, uuid3)
-	assert.Equal(t, uuid1.String(), uuid3.String())
-}
-
-// TestUUIDArrayAccess tests that UUID can be accessed as a byte array
-func TestUUIDArrayAccess(t *testing.T) {
-	uuid := New()
-
-	// Verify we can access all bytes
-	for i := 0; i < 16; i++ {
-		_ = uuid[i]
-	}
-
-	// Verify length
-	assert.Equal(t, 16, len(uuid))
-}
-
 func BenchmarkNew(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		_ = New()

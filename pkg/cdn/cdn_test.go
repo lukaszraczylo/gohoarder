@@ -217,7 +217,7 @@ func (s *CDNMiddlewareTestSuite) TestGenerateETag() {
 			etag := s.middleware.generateETag(tt.body)
 			if tt.expected {
 				s.NotEmpty(etag)
-				s.True(len(etag) > 2) // Should be quoted
+				s.Regexp(`^"[0-9a-f]+"$`, etag)
 			} else {
 				s.Empty(etag)
 			}
@@ -252,8 +252,8 @@ func (s *CDNMiddlewareTestSuite) TestNoCacheFor4xxErrors() {
 	wrappedHandler.ServeHTTP(w, req)
 
 	s.Equal(http.StatusNotFound, w.Code)
-	// 4xx errors should not have cache headers applied
-	// (based on the middleware only applying headers for 2xx status codes)
+	s.Empty(w.Header().Get("Cache-Control"))
+	s.Empty(w.Header().Get("ETag"))
 }
 
 func (s *CDNMiddlewareTestSuite) TestNoCacheFor5xxErrors() {
@@ -270,7 +270,8 @@ func (s *CDNMiddlewareTestSuite) TestNoCacheFor5xxErrors() {
 	wrappedHandler.ServeHTTP(w, req)
 
 	s.Equal(http.StatusInternalServerError, w.Code)
-	// 5xx errors should not have cache headers applied
+	s.Empty(w.Header().Get("Cache-Control"))
+	s.Empty(w.Header().Get("ETag"))
 }
 
 func splitCacheControl(s string) []string {

@@ -49,7 +49,6 @@ func New(cacheManager *cache.Manager, client *network.Client, config Config) *Ha
 		config.SumDBURL = "https://sum.golang.org"
 	}
 
-	// Use provided credential store or create empty one
 	credStore := config.CredStore
 	if credStore == nil {
 		credStore = vcs.NewCredentialStore()
@@ -89,7 +88,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	log.Debug().Str("path", path).Msg("Go proxy request")
 
-	// Route request based on path
 	if strings.HasPrefix(path, "/sumdb/") {
 		h.handleSumDB(ctx, w, r, path)
 	} else if strings.HasSuffix(path, "/@v/list") {
@@ -112,11 +110,9 @@ func (h *Handler) handleList(ctx context.Context, w http.ResponseWriter, r *http
 	url := h.upstream + path
 	modulePath := h.extractModulePath(path)
 
-	// Extract credentials from request
 	credentials := h.credExtractor.Extract(r)
 
 	entry, err := h.cache.Get(ctx, "go", modulePath, "list", func(ctx context.Context) (*cache.FetchResult, error) {
-		// Prepare headers for upstream request
 		headers := make(map[string]string)
 		if credentials != "" {
 			headers["Authorization"] = credentials
@@ -155,11 +151,9 @@ func (h *Handler) handleInfo(ctx context.Context, w http.ResponseWriter, r *http
 	// Use .info suffix to distinguish from .mod and .zip in cache
 	cacheKey := modulePath + "/@v/" + version + ".info"
 
-	// Extract credentials from request
 	credentials := h.credExtractor.Extract(r)
 
 	entry, err := h.cache.Get(ctx, "go", cacheKey, version, func(ctx context.Context) (*cache.FetchResult, error) {
-		// Prepare headers for upstream request
 		headers := make(map[string]string)
 		if credentials != "" {
 			headers["Authorization"] = credentials
@@ -195,14 +189,12 @@ func (h *Handler) handleMod(ctx context.Context, w http.ResponseWriter, r *http.
 	url := h.upstream + path
 	modulePath := h.extractModulePath(path)
 
-	// Extract credentials from request
 	credentials := h.credExtractor.Extract(r)
 	version := h.extractVersion(path, ".mod")
 	// Use .mod suffix to distinguish from .info and .zip in cache
 	cacheKey := modulePath + "/@v/" + version + ".mod"
 
 	entry, err := h.cache.Get(ctx, "go", cacheKey, version, func(ctx context.Context) (*cache.FetchResult, error) {
-		// Prepare headers for upstream request
 		headers := make(map[string]string)
 		if credentials != "" {
 			headers["Authorization"] = credentials
@@ -241,7 +233,6 @@ func (h *Handler) handleZip(ctx context.Context, w http.ResponseWriter, r *http.
 	// Use .zip suffix to distinguish from .info and .mod in cache
 	cacheKey := modulePath + "/@v/" + version + ".zip"
 
-	// Extract credentials from request
 	credentials := h.credExtractor.Extract(r)
 	credHash := h.credHasher.Hash(credentials)
 
@@ -255,13 +246,11 @@ func (h *Handler) handleZip(ctx context.Context, w http.ResponseWriter, r *http.
 		Msg("Handling Go module zip request")
 
 	entry, err := h.cache.Get(ctx, "go", cacheKey, version, func(ctx context.Context) (*cache.FetchResult, error) {
-		// Prepare headers for upstream request
 		headers := make(map[string]string)
 		if credentials != "" {
 			headers["Authorization"] = credentials
 		}
 
-		// Try upstream proxy first (fast path for public modules)
 		body, statusCode, err := h.client.Get(ctx, url, headers)
 		if err == nil && statusCode == http.StatusOK {
 			return &cache.FetchResult{Data: body, UpstreamURL: url}, nil
@@ -286,7 +275,6 @@ func (h *Handler) handleZip(ctx context.Context, w http.ResponseWriter, r *http.
 			return result, gitErr
 		}
 
-		// Other errors
 		if body != nil {
 			_ = body.Close() // #nosec G104 -- Cleanup, error not critical
 		}
@@ -299,13 +287,11 @@ func (h *Handler) handleZip(ctx context.Context, w http.ResponseWriter, r *http.
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch module zip")
 
-		// Check if error is a security violation - return 403 Forbidden
 		if ghErr, ok := err.(*errors.Error); ok && ghErr.Code == errors.ErrCodeSecurityViolation {
 			http.Error(w, fmt.Sprintf("Package blocked: %s", ghErr.Message), http.StatusForbidden)
 			return
 		}
 
-		// Upstream 404 and 410 pass through; all other errors are 502
 		http.Error(w, "Failed to fetch module zip", network.ResponseStatus(err))
 		return
 	}
@@ -317,7 +303,6 @@ func (h *Handler) handleZip(ctx context.Context, w http.ResponseWriter, r *http.
 	// uniquely identifies the private module within this registry's cache; there
 	// is no cross-registry collision because npm/pypi use their own instances.
 	if entry.Package != nil && entry.Package.RequiresAuth {
-		// Check validation cache first
 		allowed, cached, reason := h.validationCache.Get(credHash, modulePath)
 		if cached {
 			if !allowed {
@@ -334,7 +319,6 @@ func (h *Handler) handleZip(ctx context.Context, w http.ResponseWriter, r *http.
 				Str("version", version).
 				Msg("Access granted (cached validation)")
 		} else {
-			// Validate with upstream using git ls-remote
 			log.Debug().
 				Str("module", modulePath).
 				Str("version", version).
@@ -346,7 +330,6 @@ func (h *Handler) handleZip(ctx context.Context, w http.ResponseWriter, r *http.
 				reason = err.Error()
 			}
 
-			// Cache validation result
 			h.validationCache.Set(credHash, modulePath, allowed, reason)
 
 			if !allowed {
@@ -377,11 +360,9 @@ func (h *Handler) handleLatest(ctx context.Context, w http.ResponseWriter, r *ht
 	url := h.upstream + path
 	modulePath := h.extractModulePath(path)
 
-	// Extract credentials from request
 	credentials := h.credExtractor.Extract(r)
 
 	entry, err := h.cache.Get(ctx, "go", modulePath, "latest", func(ctx context.Context) (*cache.FetchResult, error) {
-		// Prepare headers for upstream request
 		headers := make(map[string]string)
 		if credentials != "" {
 			headers["Authorization"] = credentials
@@ -442,7 +423,6 @@ func (h *Handler) handleSumDB(ctx context.Context, w http.ResponseWriter, r *htt
 
 // extractVersion extracts version from path
 func (h *Handler) extractVersion(path, suffix string) string {
-	// path format: /module/path/@v/v1.2.3.suffix
 	parts := strings.Split(path, "/@v/")
 	if len(parts) != 2 {
 		return ""
@@ -457,16 +437,13 @@ func (h *Handler) extractVersion(path, suffix string) string {
 //	/golang.org/x/net/@v/v0.40.0.mod -> golang.org/x/net
 //	/github.com/user/repo/@v/list -> github.com/user/repo
 func (h *Handler) extractModulePath(path string) string {
-	// Remove leading slash
 	path = strings.TrimPrefix(path, "/")
 
-	// Split on /@v/ to get the module path
 	parts := strings.Split(path, "/@v/")
 	if len(parts) > 0 {
 		return parts[0]
 	}
 
-	// Fallback: remove /@latest suffix if present
 	return strings.TrimSuffix(path, "/@latest")
 }
 
@@ -477,27 +454,23 @@ func (h *Handler) fetchModuleFromGit(ctx context.Context, modulePath, version, c
 		Str("version", version).
 		Msg("Fetching module from git repository")
 
-	// 1. Fetch module source from git
 	srcPath, err := h.gitFetcher.FetchModule(ctx, modulePath, version, credentials)
 	if err != nil {
 		return nil, fmt.Errorf("git fetch failed: %w", err)
 	}
 	defer h.gitFetcher.Cleanup(srcPath)
 
-	// 2. Validate module
 	if validateErr := h.moduleBuilder.ValidateModule(ctx, srcPath, modulePath); validateErr != nil {
 		return nil, fmt.Errorf("module validation failed: %w", validateErr)
 	}
 
-	// 3. Build module zip
 	zipReader, err := h.moduleBuilder.BuildModuleZip(ctx, srcPath, modulePath, version)
 	if err != nil {
 		return nil, fmt.Errorf("module zip build failed: %w", err)
 	}
 
-	// Create source URL for logging. Private modules fetched from git require
-	// auth, so mark the result accordingly. FIX-L3: strip the git+ scheme so the
-	// stored UpstreamURL is a fetchable HTTPS URL.
+	// The UpstreamURL drops the git+ scheme so it stays a fetchable HTTPS URL. A private module is marked
+	// RequiresAuth.
 	sourceURL := fmt.Sprintf("https://%s@%s", modulePath, version)
 
 	log.Info().

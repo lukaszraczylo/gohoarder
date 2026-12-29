@@ -34,7 +34,6 @@ var defaultAllowedPyPIHosts = []string{
 // of pythonhosted.org. Comparison is case-insensitive on host only.
 func isAllowedPyPIHost(host string, allowed []string) bool {
 	host = strings.ToLower(host)
-	// Strip optional port
 	if i := strings.IndexByte(host, ':'); i >= 0 {
 		host = host[:i]
 	}
@@ -44,7 +43,6 @@ func isAllowedPyPIHost(host string, allowed []string) bool {
 			return true
 		}
 	}
-	// Allow any subdomain of pythonhosted.org (e.g. files.pythonhosted.org)
 	if strings.HasSuffix(host, ".pythonhosted.org") {
 		return true
 	}
@@ -124,13 +122,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// /{package}/ - package page with links to files
 
 	if path == "/" || path == "" {
-		// Index page
 		h.handleIndex(ctx, w, r)
 	} else if isPackagePage(path) {
-		// Package page
 		h.handlePackagePage(ctx, w, r, path)
 	} else if isPackageFile(path) {
-		// Package file download (wheel or sdist)
 		h.handlePackageFile(ctx, w, r, path)
 	} else {
 		http.Error(w, "Invalid PyPI request", http.StatusBadRequest)
@@ -215,7 +210,6 @@ func (h *Handler) handlePackagePage(ctx context.Context, w http.ResponseWriter, 
 		}
 	}()
 
-	// Read page into memory for URL rewriting
 	var buf bytes.Buffer
 	if _, err := io.Copy(&buf, entry.Data); err != nil {
 		log.Error().Err(err).Msg("Failed to read package page")
@@ -223,7 +217,6 @@ func (h *Handler) handlePackagePage(ctx context.Context, w http.ResponseWriter, 
 		return
 	}
 
-	// Rewrite package file URLs to point to our proxy
 	proxyBaseURL := getProxyBaseURL(r)
 	w.Header().Add("Vary", "Accept")
 
@@ -258,19 +251,16 @@ func (h *Handler) handlePackageFile(ctx context.Context, w http.ResponseWriter, 
 	// real version travels separately as the package's release version.
 	cacheVersion := filename
 
-	// Extract credentials from request
 	credentials := h.credExtractor.Extract(r)
 	credHash := h.credHasher.Hash(credentials)
 
-	// Check if we have the original URL from the rewritten package page
 	originalURL := r.URL.Query().Get("original_url")
 
-	// If no original URL provided, fall back to constructing from upstream
+	// Direct file requests carry no original_url; build it from the upstream.
 	// (this handles direct file requests not from rewritten package pages)
 	if originalURL == "" {
 		originalURL = h.upstream + path
 	} else {
-		// Make the URL absolute if it's relative
 		if !strings.HasPrefix(originalURL, "http://") && !strings.HasPrefix(originalURL, "https://") {
 			originalURL = "https://pypi.org" + originalURL
 		}
@@ -334,7 +324,6 @@ func (h *Handler) handlePackageFile(ctx context.Context, w http.ResponseWriter, 
 		Msg("Handling PyPI package file request")
 
 	entry, err := h.cache.Get(ctx, "pypi", packageName, cacheVersion, func(ctx context.Context) (*cache.FetchResult, error) {
-		// Prepare headers for upstream request
 		headers := make(map[string]string)
 		if credentials != "" {
 			headers["Authorization"] = credentials
@@ -357,13 +346,11 @@ func (h *Handler) handlePackageFile(ctx context.Context, w http.ResponseWriter, 
 	if err != nil {
 		log.Error().Err(err).Str("url", originalURL).Msg("Failed to fetch package file")
 
-		// Check if error is a security violation - return 403 Forbidden
 		if ghErr, ok := err.(*errors.Error); ok && ghErr.Code == errors.ErrCodeSecurityViolation {
 			http.Error(w, fmt.Sprintf("Package blocked: %s", ghErr.Message), http.StatusForbidden)
 			return
 		}
 
-		// Upstream 404 and 410 pass through; all other errors are 502
 		http.Error(w, "Failed to fetch package file", network.ResponseStatus(err))
 		return
 	}
@@ -379,7 +366,6 @@ func (h *Handler) handlePackageFile(ctx context.Context, w http.ResponseWriter, 
 	// artifact within this registry; no cross-registry collision (goproxy/npm
 	// keep their own independent instances).
 	if entry.Package != nil && entry.Package.RequiresAuth {
-		// Check validation cache first
 		allowed, cached, reason := h.validationCache.Get(credHash, originalURL)
 		if cached {
 			if !allowed {
@@ -396,7 +382,6 @@ func (h *Handler) handlePackageFile(ctx context.Context, w http.ResponseWriter, 
 				Str("version", version).
 				Msg("Access granted (cached validation)")
 		} else {
-			// Validate with upstream
 			log.Debug().
 				Str("package", packageName).
 				Str("version", version).
@@ -408,7 +393,6 @@ func (h *Handler) handlePackageFile(ctx context.Context, w http.ResponseWriter, 
 				reason = err.Error()
 			}
 
-			// Cache validation result
 			h.validationCache.Set(credHash, originalURL, allowed, reason)
 
 			if !allowed {
@@ -450,7 +434,6 @@ func isPackagePage(path string) bool {
 
 // isPackageFile checks if the request is for a package file
 func isPackageFile(path string) bool {
-	// Package files including .metadata files for PEP 658 support
 	return strings.HasSuffix(path, ".whl") ||
 		strings.HasSuffix(path, ".tar.gz") ||
 		strings.HasSuffix(path, ".zip") ||
@@ -488,13 +471,10 @@ func (h *Handler) serveMetadataSidecar(ctx context.Context, w http.ResponseWrite
 
 // extractPackageName extracts package name from path
 func extractPackageName(path string) string {
-	// Remove leading and trailing slashes
 	path = strings.Trim(path, "/")
 
-	// Remove /simple/ prefix if present
 	path = strings.TrimPrefix(path, "simple/")
 
-	// For package pages: /package-name/
 	// For files: /package-name/package-name-version.whl
 	parts := strings.Split(path, "/")
 	if len(parts) > 0 {
@@ -506,7 +486,6 @@ func extractPackageName(path string) string {
 
 // extractPackageFileInfo extracts package name and version from file path
 func extractPackageFileInfo(path string) (string, string) {
-	// Format: /package-name/package-name-version.whl
 	// or: /package-name/package-name-version.tar.gz
 	packageName := extractPackageName(path)
 
@@ -526,22 +505,12 @@ func extractPackageFileInfo(path string) (string, string) {
 	return packageName, extractVersionFromFilename(base, isWheel)
 }
 
-// extractVersionFromFilename extracts the version from a PyPI distribution
-// filename with the extension already stripped.
+// extractVersionFromFilename returns the version of a distribution file name without its extension.
 //
-// Wheels (PEP 427) are formatted as
-//
-//	{distribution}-{version}(-{build})?-{python}-{abi}-{platform}
-//
-// and the distribution is normalized (lowercase, runs of '-', '.', '_'
-// collapsed to '_'), so it never contains '-' and the version is always the
-// second dash-separated segment. For sdists/zips/eggs the filename is
-// {name}-{version}; PyPI normalizes name separators to '_', so the version
-// is always the last dash-separated segment (PEP 440 versions never contain
-// '-').
-//
-// The historical first-digit-segment heuristic is avoided because it mangles
-// digit-embedded distribution names (e.g. "2captcha-1.0.0" → "2captcha") and
+// Wheels (PEP 427) are {distribution}-{version}(-{build})?-{python}-{abi}-{platform}, and the
+// distribution never contains '-', so the version is the second segment. For sdists, zips and eggs it
+// is the last segment that starts with a digit: taking the first one would misread names such as
+// "2captcha-1.0.0" or "foo-2019bar-1.0".
 // intermediate digit segments (e.g. "foo-2019bar-1.0" → "2019bar"). The last
 // digit-starting segment is correct for those cases.
 func extractVersionFromFilename(base string, isWheel bool) string {
@@ -553,7 +522,6 @@ func extractVersionFromFilename(base string, isWheel bool) string {
 		}
 	}
 
-	// Non-wheel fallback (and defensive wheel edge case): the last
 	// dash-separated segment that starts with a digit.
 	parts := strings.Split(base, "-")
 	for i := len(parts) - 1; i >= 1; i-- {
@@ -576,17 +544,11 @@ func getProxyBaseURL(r *http.Request) string {
 
 // rewritePackagePageURLs rewrites package file URLs in HTML to point to proxy
 func rewritePackagePageURLs(html, packageName, proxyBaseURL string) string {
-	// PyPI Simple API uses href attributes in anchor tags
-	// We need to rewrite URLs pointing to files.pythonhosted.org or pypi.org
-	// We preserve the original URL as a query parameter so we can fetch from the correct CDN
+	// The original URL is kept in a query parameter, so the file is fetched from the CDN it came from.
 
-	// Regex pattern to match href URLs pointing to package files
-	// Matches: href="https://files.pythonhosted.org/packages/.../filename.whl"
-	// Also matches: href="../../packages/.../filename.whl"
 	pattern := regexp.MustCompile(`href="([^"]*?(\.whl|\.tar\.gz|\.zip|\.egg)[^"]*?)"`)
 
 	result := pattern.ReplaceAllStringFunc(html, func(match string) string {
-		// Extract the full URL and filename
 		urlPattern := regexp.MustCompile(`href="([^"]+)"`)
 		urlMatch := urlPattern.FindStringSubmatch(match)
 		if len(urlMatch) < 2 {
@@ -595,16 +557,12 @@ func rewritePackagePageURLs(html, packageName, proxyBaseURL string) string {
 
 		originalURL := urlMatch[1]
 
-		// Extract just the filename
 		filenamePattern := regexp.MustCompile(`([^/]+\.(whl|tar\.gz|zip|egg))`)
 		filenameMatch := filenamePattern.FindString(originalURL)
 
 		if filenameMatch != "" {
-			// Rewrite to proxy URL format: /pypi/package-name/filename?original_url=...
-			// This preserves the original CDN URL so we can fetch from the correct location
 			baseURL := strings.TrimSuffix(proxyBaseURL, "/simple")
 
-			// URL encode the original URL — covers &, =, ?, #, +, /, etc.
 			encodedURL := url.QueryEscape(originalURL)
 
 			newURL := fmt.Sprintf(`href="%s/%s/%s?original_url=%s"`, baseURL, packageName, filenameMatch, encodedURL)

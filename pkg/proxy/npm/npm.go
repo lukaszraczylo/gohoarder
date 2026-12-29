@@ -62,16 +62,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	log.Debug().Str("path", path).Str("method", r.Method).Msg("NPM proxy request")
 
-	// Handle different NPM request types
-	// Check for tarballs FIRST before special endpoints (tarballs also contain "/-/")
+	// Tarballs are checked first: their paths also contain "/-/".
 	if isTarballRequest(path) {
-		// Package tarball: /@scope/package/-/package-version.tgz
 		h.handleTarball(ctx, w, r, path)
 	} else if strings.Contains(path, "/-/") {
-		// Special NPM endpoints (e.g., /-/ping, /-/user/token)
 		h.handleSpecial(ctx, w, r, path)
 	} else if isPackageMetadata(path) {
-		// Package metadata: /@scope/package or /package
 		h.handleMetadata(ctx, w, r, path)
 	} else {
 		http.Error(w, "Invalid NPM request", http.StatusBadRequest)
@@ -148,7 +144,6 @@ func (h *Handler) handleMetadata(ctx context.Context, w http.ResponseWriter, r *
 		}
 	}()
 
-	// Read metadata into memory for URL rewriting
 	var buf bytes.Buffer
 	if _, copyErr := io.Copy(&buf, entry.Data); copyErr != nil {
 		log.Error().Err(copyErr).Msg("Failed to read metadata")
@@ -156,7 +151,6 @@ func (h *Handler) handleMetadata(ctx context.Context, w http.ResponseWriter, r *
 		return
 	}
 
-	// Parse JSON metadata
 	var metadata map[string]interface{}
 	if jsonErr := json.Unmarshal(buf.Bytes(), &metadata); jsonErr != nil {
 		log.Error().Err(jsonErr).Msg("Failed to parse metadata JSON")
@@ -164,11 +158,9 @@ func (h *Handler) handleMetadata(ctx context.Context, w http.ResponseWriter, r *
 		return
 	}
 
-	// Rewrite tarball URLs to point to our proxy
 	proxyBaseURL := getProxyBaseURL(r)
 	rewriteMetadataURLs(metadata, h.upstream, proxyBaseURL)
 
-	// Serialize modified metadata
 	modifiedJSON, err := json.Marshal(metadata)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to serialize modified metadata")
@@ -184,14 +176,10 @@ func (h *Handler) handleMetadata(ctx context.Context, w http.ResponseWriter, r *
 func (h *Handler) handleTarball(ctx context.Context, w http.ResponseWriter, r *http.Request, path string) {
 	packageName, version := extractTarballInfo(path)
 
-	// Extract credentials from request
 	credentials := h.credExtractor.Extract(r)
 	credHash := h.credHasher.Hash(credentials)
 
-	// Construct proper upstream URL with /-/ format
-	// Format: https://registry.npmjs.org/<package>/-/<filename>
-	// For unscoped: filename is "<package>-<version>.tgz"
-	// For scoped @scope/pkg: filename is "<pkg>-<version>.tgz" (no scope, no leading @)
+	// Tarball URL: <registry>/<package>/-/<name>-<version>.tgz, where <name> drops the @scope.
 	tarballFilename := tarballPrefix(packageName) + version + ".tgz"
 	url := fmt.Sprintf("%s/%s/-/%s", h.upstream, packageName, tarballFilename)
 
@@ -204,7 +192,6 @@ func (h *Handler) handleTarball(ctx context.Context, w http.ResponseWriter, r *h
 		Bool("has_credentials", credentials != "").
 		Msg("Handling tarball request")
 	entry, err := h.cache.Get(ctx, "npm", packageName, version, func(ctx context.Context) (*cache.FetchResult, error) {
-		// Prepare headers for upstream request
 		headers := make(map[string]string)
 		if credentials != "" {
 			headers["Authorization"] = credentials
@@ -227,13 +214,11 @@ func (h *Handler) handleTarball(ctx context.Context, w http.ResponseWriter, r *h
 	if err != nil {
 		log.Error().Err(err).Str("url", url).Msg("Failed to fetch package tarball")
 
-		// Check if error is a security violation - return 403 Forbidden
 		if ghErr, ok := err.(*errors.Error); ok && ghErr.Code == errors.ErrCodeSecurityViolation {
 			http.Error(w, fmt.Sprintf("Package blocked: %s", ghErr.Message), http.StatusForbidden)
 			return
 		}
 
-		// Upstream 404 and 410 pass through; all other errors are 502
 		http.Error(w, "Failed to fetch package tarball", network.ResponseStatus(err))
 		return
 	}
@@ -249,7 +234,6 @@ func (h *Handler) handleTarball(ctx context.Context, w http.ResponseWriter, r *h
 	// this registry; no cross-registry collision (goproxy/pypi keep their own
 	// independent instances).
 	if entry.Package != nil && entry.Package.RequiresAuth {
-		// Check validation cache first
 		allowed, cached, reason := h.validationCache.Get(credHash, url)
 		if cached {
 			if !allowed {
@@ -266,7 +250,6 @@ func (h *Handler) handleTarball(ctx context.Context, w http.ResponseWriter, r *h
 				Str("version", version).
 				Msg("Access granted (cached validation)")
 		} else {
-			// Validate with upstream
 			log.Debug().
 				Str("package", packageName).
 				Str("version", version).
@@ -278,7 +261,6 @@ func (h *Handler) handleTarball(ctx context.Context, w http.ResponseWriter, r *h
 				reason = err.Error()
 			}
 
-			// Cache validation result
 			h.validationCache.Set(credHash, url, allowed, reason)
 
 			if !allowed {
@@ -330,16 +312,13 @@ func isTarballRequest(path string) bool {
 
 // isPackageMetadata checks if the request is for package metadata
 func isPackageMetadata(path string) bool {
-	// Package metadata doesn't have file extensions
 	return !isTarballRequest(path) && !strings.Contains(path, "/-/")
 }
 
 // extractPackageName extracts package name from path
 func extractPackageName(path string) string {
-	// Remove leading slash
 	path = strings.TrimPrefix(path, "/")
 
-	// Handle scoped packages (@scope/package)
 	if strings.HasPrefix(path, "@") {
 		parts := strings.Split(path, "/")
 		if len(parts) >= 2 {
@@ -347,7 +326,6 @@ func extractPackageName(path string) string {
 		}
 	}
 
-	// Regular package
 	parts := strings.Split(path, "/")
 	if len(parts) > 0 {
 		return parts[0]
@@ -371,11 +349,8 @@ func tarballPrefix(packageName string) string {
 
 // extractTarballInfo extracts package name and version from tarball path
 func extractTarballInfo(path string) (string, string) {
-	// Format: /@scope/package/-/package-version.tgz
-	// or: /package/-/package-version.tgz
-	// Also handle: /package/package-version.tgz (fallback)
+	// /<package>/-/<file>-<version>.tgz, or without "/-/" as a fallback.
 
-	// Try standard format with /-/
 	parts := strings.Split(path, "/-/")
 	if len(parts) == 2 {
 		packageName := extractPackageName(parts[0])
@@ -390,8 +365,6 @@ func extractTarballInfo(path string) (string, string) {
 		return packageName, version
 	}
 
-	// Fallback: parse path without /-/
-	// Format: /package/package-version.tgz or /@scope/package/package-version.tgz
 	path = strings.TrimPrefix(path, "/")
 	pathParts := strings.Split(path, "/")
 
@@ -401,7 +374,6 @@ func extractTarballInfo(path string) (string, string) {
 
 	var packageName, tarballName string
 
-	// Handle scoped packages
 	if strings.HasPrefix(pathParts[0], "@") && len(pathParts) >= 3 {
 		packageName = pathParts[0] + "/" + pathParts[1]
 		tarballName = pathParts[len(pathParts)-1]
@@ -447,15 +419,12 @@ func rewriteMetadataURLs(data interface{}, upstream, proxyBaseURL string) {
 	case map[string]interface{}:
 		for key, value := range v {
 			if key == "tarball" || key == "dist" {
-				// Rewrite tarball URL
 				if strVal, ok := value.(string); ok {
 					v[key] = strings.Replace(strVal, upstream, proxyBaseURL, 1)
 				} else if distMap, ok := value.(map[string]interface{}); ok {
-					// Handle dist object with tarball field
 					rewriteMetadataURLs(distMap, upstream, proxyBaseURL)
 				}
 			} else {
-				// Recursively process nested objects
 				rewriteMetadataURLs(value, upstream, proxyBaseURL)
 			}
 		}

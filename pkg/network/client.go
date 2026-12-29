@@ -194,7 +194,6 @@ func (c *Client) GetWithRedirectCheck(ctx context.Context, rawURL string, header
 
 // do executes an HTTP request with retries and circuit breaker
 func (c *Client) do(ctx context.Context, req *http.Request, check RedirectCheck) (*http.Response, error) {
-	// Check circuit breaker
 	if c.circuitBreaker != nil {
 		if !c.circuitBreaker.AllowRequest() {
 			metrics.UpdateCircuitBreakerState("upstream", int(StateOpen))
@@ -202,31 +201,25 @@ func (c *Client) do(ctx context.Context, req *http.Request, check RedirectCheck)
 		}
 	}
 
-	// Apply rate limiting
 	if c.rateLimiter != nil {
 		if err := c.rateLimiter.Wait(ctx); err != nil {
 			return nil, errors.Wrap(err, errors.ErrCodeRateLimited, "rate limit exceeded")
 		}
 	}
 
-	// Execute with retries
 	var lastErr error
 	delay := c.retryConfig.InitialDelay
 
 	for attempt := 0; attempt < c.retryConfig.MaxAttempts; attempt++ {
 		if attempt > 0 {
-			// Calculate delay: use fixed delays if configured, otherwise exponential backoff
 			if len(c.retryConfig.FixedDelays) > 0 {
-				// Use fixed delay schedule
 				delayIndex := attempt - 1
 				if delayIndex < len(c.retryConfig.FixedDelays) {
 					delay = c.retryConfig.FixedDelays[delayIndex]
 				} else {
-					// Use last delay if we run out of configured delays
 					delay = c.retryConfig.FixedDelays[len(c.retryConfig.FixedDelays)-1]
 				}
 			} else {
-				// Exponential backoff
 				delay = time.Duration(float64(delay) * c.retryConfig.Multiplier)
 				if delay > c.retryConfig.MaxDelay {
 					delay = c.retryConfig.MaxDelay
@@ -258,7 +251,6 @@ func (c *Client) do(ctx context.Context, req *http.Request, check RedirectCheck)
 			continue
 		}
 
-		// Success
 		if c.circuitBreaker != nil {
 			c.circuitBreaker.RecordSuccess()
 			metrics.UpdateCircuitBreakerState("upstream", int(StateClosed))
@@ -267,7 +259,6 @@ func (c *Client) do(ctx context.Context, req *http.Request, check RedirectCheck)
 		return resp, nil
 	}
 
-	// All retries exhausted
 	if c.circuitBreaker != nil {
 		c.circuitBreaker.RecordFailure()
 	}
@@ -295,7 +286,6 @@ func (cb *CircuitBreaker) AllowRequest() bool {
 		return true
 
 	case StateOpen:
-		// Check if timeout has elapsed
 		if time.Since(cb.lastFailureTime) > cb.config.Timeout {
 			cb.state = StateHalfOpen
 			cb.halfOpenCalls = 0
@@ -307,7 +297,6 @@ func (cb *CircuitBreaker) AllowRequest() bool {
 		return false
 
 	case StateHalfOpen:
-		// Allow limited requests in half-open state
 		if cb.halfOpenCalls < cb.config.HalfOpenMaxCalls {
 			cb.halfOpenCalls++
 			return true

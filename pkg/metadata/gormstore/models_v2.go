@@ -33,7 +33,6 @@ func (RegistryModel) TableName() string {
 
 // PackageModel represents the core package data (optimized)
 type PackageModel struct {
-
 	CachedAt      time.Time             `gorm:"not null;index:idx_package_cached_at"`
 	LastAccessed  time.Time             `gorm:"not null;index:idx_package_last_accessed"` // For LRU eviction
 	ExpiresAt     *time.Time            `gorm:"index:idx_package_expires_at"`             // For cache invalidation

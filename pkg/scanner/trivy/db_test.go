@@ -102,14 +102,18 @@ func TestRefreshDatabaseRunsOnInterval(t *testing.T) {
 		close(exited)
 	}()
 
+	// Runs also after a failure: a loop that outlives the test calls the fake of the next one. A
+	// started update runs to its end, which is slow on a busy machine.
+	t.Cleanup(func() {
+		close(stop)
+		select {
+		case <-exited:
+		case <-time.After(30 * time.Second):
+			t.Error("refresh loop did not stop")
+		}
+	})
 	require.Eventually(t, func() bool {
 		data, _ := os.ReadFile(logFile) // #nosec G304 -- test temp file
 		return strings.Count(string(data), "update\n") >= 3
-	}, 5*time.Second, 10*time.Millisecond)
-	close(stop)
-	select {
-	case <-exited:
-	case <-time.After(2 * time.Second):
-		t.Fatal("refresh loop did not stop")
-	}
+	}, 30*time.Second, 10*time.Millisecond)
 }

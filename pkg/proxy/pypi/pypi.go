@@ -43,10 +43,8 @@ func isAllowedPyPIHost(host string, allowed []string) bool {
 			return true
 		}
 	}
-	if strings.HasSuffix(host, ".pythonhosted.org") {
-		return true
-	}
-	return false
+	// Any subdomain of pythonhosted.org is allowed, e.g. files.pythonhosted.org.
+	return strings.HasSuffix(host, ".pythonhosted.org")
 }
 
 // get fetches from upstream; every redirect hop must be on the allowlist, as for original_url.

@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "6.0.1",
-    "@fontsource/ibm-plex-sans": "5.3.1",
+    "@fontsource/ibm-plex-sans": "6.0.1",
     "@fortawesome/free-solid-svg-icons": "7.3.1",
     "@perfect-design/ui": "0.6.1",
     "axios": "^1.20.0",

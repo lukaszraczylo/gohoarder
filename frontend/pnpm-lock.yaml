@@ -14,11 +14,11 @@ importers:
   .:
     dependencies:
       '@fontsource/ibm-plex-mono':
-        specifier: 6.0.1
-        version: 6.0.1
+        specifier: 6.0.2
+        version: 6.0.2
       '@fontsource/ibm-plex-sans':
-        specifier: 6.0.1
-        version: 6.0.1
+        specifier: 6.0.2
+        version: 6.0.2
       '@fortawesome/free-solid-svg-icons':
         specifier: 7.3.1
         version: 7.3.1
@@ -125,11 +125,11 @@ packages:
     peerDependencies:
       vue: '>=3.3.0'
 
-  '@fontsource/ibm-plex-mono@6.0.1':
-    resolution: {integrity: sha512-toZqdB27XPNgxVFgI9Tb+plJW+bYpppIKFObbFZCG31Vf5RC3e5xvRK1n7vxTTVGf3Z7qfHvFmTZ/GaawWpY5w==}
+  '@fontsource/ibm-plex-mono@6.0.2':
+    resolution: {integrity: sha512-V/9XUpu/iwziyfqqoXkUIaj5ZtlEqXOazKImPg9WSL2vlx4GK1zUhSgnquJuv8S4f+FGAl9YdQCBsa16OR0sig==}
 
-  '@fontsource/ibm-plex-sans@6.0.1':
-    resolution: {integrity: sha512-wTPzf1m8ZlElMjLSAC3MC7pG/uc08PmPVh7GOzvPD7JnzCbquYXCs+UBBN5eFHd603awNg5doO+W9ketYUh6pQ==}
+  '@fontsource/ibm-plex-sans@6.0.2':
+    resolution: {integrity: sha512-7s9OscetDjRxhxnKYTVwxU0tWCOy0vIY+NJITU1eKiPfGSNL/LXChlNDi4woQwtAVj8JH7Rl8B1ZAAWP96csNA==}
 
   '@fortawesome/fontawesome-common-types@7.3.1':
     resolution: {integrity: sha512-k0C0sdHmZtAo6dRDtd1Z/qcpyHbL0CKsjV8seMY/21xGhY5Wsv0XRmiI/xEEH4y2c9b1+jvgNs/3EqhV27yUEA==}
@@ -1552,9 +1552,9 @@ snapshots:
       '@floating-ui/utils': 0.2.12
       vue: 3.5.48(typescript@6.0.3)
 
-  '@fontsource/ibm-plex-mono@6.0.1': {}
+  '@fontsource/ibm-plex-mono@6.0.2': {}
 
-  '@fontsource/ibm-plex-sans@6.0.1': {}
+  '@fontsource/ibm-plex-sans@6.0.2': {}
 
   '@fortawesome/fontawesome-common-types@7.3.1': {}
 
